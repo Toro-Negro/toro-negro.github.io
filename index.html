@@ -749,7 +749,7 @@ function vAdelantos() {
       <label class="fl">¿De dónde sale la plata?<select id="ad_origen" name="origen" required>${opts(["Fondo de dueños","Retiros de caja"], e.origen || "Fondo de dueños")}</select></label>
       <label class="fl">Estado<select id="ad_estado" name="estado">${opts(["Entregado","Pendiente de entrega"], e.estado || "Entregado")}</select></label>
       <label class="fl wide">Notas<input id="ad_notas" name="notas" value="${esc(e.notas || "")}"></label>
-      <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Agregar adelanto"}</button>${e.id ? `<button class="b" type="button" data-act="cancelAdel">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delAdel" data-id="${e.id}">Borrar</button>` : ""}<span class="muted small">Un adelanto entregado se descuenta del fondo de dueños o de los retiros de caja, según lo que elijas, y se descuenta completo del sueldo siguiente.</span></div>
+      <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Agregar adelanto"}</button>${e.id && e.estado === "Entregado" ? `<button class="b" type="button" data-act="compAdel" data-id="${e.id}">Comprobante (PDF)</button>` : ""}${e.id ? `<button class="b" type="button" data-act="cancelAdel">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delAdel" data-id="${e.id}">Borrar</button>` : ""}<span class="muted small">Un adelanto entregado se descuenta del fondo de dueños o de los retiros de caja, según lo que elijas, y se descuenta completo del sueldo siguiente.</span></div>
     </form>
   </div>
   <div class="card"><h3>Pendientes de entregar</h3>${tbl(pend, a => `<button class="b small" data-act="entregar" data-id="${a.id}" ${roOnly(3)}>Marcar entregado</button>`, "No hay adelantos pendientes de entregar.", "pend")}</div>
@@ -852,6 +852,88 @@ async function descargarReciboProp(sem) {
   uno(8, "ORIGINAL"); doc.setLineDashPattern([1.5, 1.5], 0); doc.setDrawColor(190); doc.line(8, H / 2, W - 8, H / 2); doc.setLineDashPattern([], 0);
   uno(H / 2 + 6, "COPIA PARA LA EMPRESA");
   doc.save(`recibo_propina_${sem}_${norm(per.nombre).normalize("NFD").replace(/[^a-z0-9]+/g, "_")}.pdf`);
+}
+/* comprobante de pago o adelanto en media hoja (A4 dividida en dos, como el recibo de propina) */
+async function comprobantePdf(c) {
+  toast("Armando el comprobante…");
+  try { await cargarScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"); } catch (err) { toast("No se pudo cargar el generador de PDF. Probá de nuevo."); return; }
+  const {jsPDF} = window.jspdf, doc = new jsPDF({unit: "mm", format: "a4"}), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  const logo = document.querySelector("img.logo")?.src, dol = c.moneda === "US$";
+  const m0 = s => (dol ? "US$ " : "$ ") + nf0.format(Math.round(s));
+  const uno = (y0, copia) => {
+    const x = 18; doc.setDrawColor(150); doc.roundedRect(12, y0, W - 24, 128, 4, 4);
+    if (logo) { try { doc.addImage(logo, "JPEG", x, y0 + 5, 26, 17); } catch (err) {} }
+    doc.setTextColor(0); doc.setFont("helvetica", "bold"); doc.setFontSize(15); doc.text(c.titulo, x + 30, y0 + 11);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(85);
+    doc.text("TORO NEGRO · MANDU SAS · RUT 221089590010", x + 30, y0 + 16); doc.text("Rambla Claudio Williman (parada 19) y Av. Antonio Camacho, Maldonado", x + 30, y0 + 20);
+    doc.setTextColor(0); doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.text(copia, W - 18, y0 + 11, {align: "right"});
+    doc.setFont("helvetica", "normal"); doc.text("Nº " + c.nro, W - 18, y0 + 16, {align: "right"});
+    doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.text(m0(c.monto), W - 18, y0 + 23, {align: "right"});
+    let y = y0 + 33; doc.setFont("helvetica", "normal"); doc.setFontSize(10.5);
+    doc.splitTextToSize(`Recibí de MANDU SAS (Toro Negro) la suma de ${m0(c.monto)} (${enLetras(c.monto)} ${dol ? "dólares estadounidenses" : "pesos uruguayos"}) ${c.porque}.`, W - 36).forEach(l => { doc.text(l, x, y); y += 5.5; });
+    y += 1; doc.setFontSize(9.5);
+    c.detalle.filter(([, v]) => v).forEach(([k, v]) => {
+      doc.setFont("helvetica", "bold"); doc.text(k + ":", x, y); doc.setFont("helvetica", "normal");
+      const ls = doc.splitTextToSize(String(v), W - 36 - 38); ls.slice(0, 2).forEach((l, i) => doc.text(l, x + 40, y + i * 4.3)); y += Math.min(ls.length, 2) * 4.3 + 0.6;
+    });
+    if (c.tabla && c.tabla.filas.length) {
+      y += 2; doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.text(c.tabla.titulo, x, y); y += 4.5;
+      const cols = [x, x + 28, x + 110]; doc.setFontSize(8.5);
+      ["Fecha", "Detalle", "Monto"].forEach((t, i) => doc.text(t, cols[i] + (i === 2 ? 30 : 0), y, i === 2 ? {align: "right"} : {})); y += 1.5; doc.line(x, y, x + 140, y); y += 4; doc.setFont("helvetica", "normal");
+      const fs = c.tabla.filas, max = Math.max(2, Math.floor((y0 + 91 - y) / 4.2)), vis = fs.length > max ? fs.slice(0, max - 1) : fs;
+      vis.forEach(r => { doc.text(r[0], cols[0], y); doc.text(corto(r[1] || "", 48), cols[1], y); doc.text(r[2], cols[2] + 30, y, {align: "right"}); y += 4.2; });
+      if (fs.length > vis.length) { doc.setTextColor(110); doc.text(`y ${fs.length - vis.length} más`, cols[1], y); doc.setTextColor(0); y += 4.2; }
+      doc.line(x, y - 2.5, x + 140, y - 2.5); doc.setFont("helvetica", "bold"); doc.text(c.tabla.totalLbl, x, y + 1); doc.text(c.tabla.total, cols[2] + 30, y + 1, {align: "right"});
+    }
+    const yb = y0 + 108; doc.setFont("helvetica", "normal"); doc.setFontSize(10);
+    doc.text("Recibe: " + c.recibe, x, yb - 8);
+    doc.text("Fecha: " + fmtD(c.fecha), x, yb - 2); if (c.conCI) doc.text("C.I.: " + (c.ci || "______________________"), W - 95, yb - 2);
+    doc.line(x, yb + 12, x + 70, yb + 12); doc.line(W - 95, yb + 12, W - 18, yb + 12); doc.setFontSize(8.5);
+    doc.text("Firma de quien recibe", x, yb + 16); doc.text("Entrega: " + (S.perfil?.nombre || "") + " (administración)", W - 95, yb + 16);
+  };
+  uno(8, "ORIGINAL"); doc.setLineDashPattern([1.5, 1.5], 0); doc.setDrawColor(190); doc.line(8, H / 2, W - 8, H / 2); doc.setLineDashPattern([], 0);
+  uno(H / 2 + 6, "COPIA PARA LA EMPRESA");
+  doc.save(c.archivo + ".pdf");
+}
+const archNom = s => norm(s || "").normalize("NFD").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+const nroComp = (pre, id) => pre + "-" + String(id || "").slice(-5).toUpperCase();
+const perDeNombre = n => S.personal.find(p => norm(p.nombre) === norm(n || ""));
+function comprobantePago(id) {
+  const p = S.pagos.find(x => x.id === id); if (!p) return;
+  const fs = formasDe(p), hechas = sortBy(fs.filter(f => f.hecha), "fecha");
+  const monto = fs.length ? sumaFormas(hechas) : (p.monto || 0);
+  if (!monto) { toast(fs.length ? "Todavía no hay ninguna parte hecha" : "El pago no tiene monto"); return; }
+  const fecha = (fs.length ? hechas.map(f => f.fecha).filter(Boolean).pop() : p.fechaPago) || today();
+  const per = p.tipo === "Personal" ? perDeNombre(p.proveedor) : null, ci = per && priv("documentos") ? (per.documento || "").trim() : "";
+  const falta = restante(p), mon = p.moneda || "$";
+  const desde = fs.length ? [...new Set(hechas.map(f => f.tipo + (f.tipo === "Efectivo" && f.desde ? " (" + f.desde + ")" : "")))].join(", ") : (p.pagadoDesde ? desdeLbl(p.pagadoDesde) : "");
+  comprobantePdf({
+    titulo: "Comprobante de pago", nro: nroComp("PG", p.id), monto, moneda: mon, fecha,
+    porque: "en concepto de " + (p.concepto || "pago" + (p.tipo ? " (" + p.tipo.toLowerCase() + ")" : "")),
+    detalle: [["Pagado a", p.proveedor], ["Concepto", p.concepto], ["Forma de pago", hechas.length > 1 ? "" : desde],
+      ["Queda por pagar", fs.length && falta ? money(falta, mon) + " de un total de " + money(p.monto ?? sumaFormas(fs), mon) : ""], ["Detalle", p.notas]],
+    tabla: hechas.length > 1 ? {titulo: "Partes pagadas", filas: hechas.map(f => [fmtD(f.fecha), f.tipo + (f.tipo === "Efectivo" && f.desde ? " · " + f.desde : ""), money(f.monto, mon)]), totalLbl: "Total pagado", total: money(monto, mon)} : null,
+    recibe: p.proveedor + (per?.cargo ? " · " + per.cargo : ""), conCI: !!per, ci,
+    archivo: `comprobante_pago_${fecha}_${archNom(p.proveedor)}`
+  });
+}
+function comprobanteAdel(id) {
+  const a = S.adelantos.find(x => x.id === id); if (!a) return;
+  if (a.estado !== "Entregado") { toast("El adelanto todavía no está entregado"); return; }
+  const nom = nombreAdel(a), per = S.personal.find(p => p.id === a.personaId) || perDeNombre(a.empleado);
+  const ci = per && priv("documentos") ? (per.documento || "").trim() : "";
+  const k = adelKey(a), pend = sortBy(S.adelantos.filter(x => adelKey(x) === k && x.estado === "Entregado" && !x.descontado), "fecha");
+  const tot = pend.reduce((s, x) => s + (x.monto || 0), 0);
+  comprobantePdf({
+    titulo: "Comprobante de adelanto", nro: nroComp("AD", a.id), monto: a.monto || 0, moneda: "$", fecha: a.fecha || today(),
+    porque: "en concepto de adelanto de sueldo, que se descuenta completo de mi próximo sueldo",
+    detalle: [["Persona", nom + (per?.cargo ? " · " + per.cargo : "") + (per?.sector ? " · " + (per.sector === "Sala" ? "Salón" : per.sector) : "")], ["Sale de", a.origen || "Fondo de dueños"], ["Detalle", a.notas],
+      ["Estado", a.descontado ? "Ya descontado del sueldo" + (a.descontadoFecha ? " el " + fmtD(a.descontadoFecha) : "") : ""],
+      ["Queda por descontar", pend.length ? pesos(tot) + " del próximo sueldo" : "Nada"]],
+    tabla: pend.length ? {titulo: "Adelantos que quedan por descontar del próximo sueldo", filas: pend.map(x => [fmtD(x.fecha), x.id === a.id ? "Este adelanto" + (x.notas ? " · " + x.notas : "") : (x.notas || "Adelanto"), pesos(x.monto)]), totalLbl: "Total a descontar", total: pesos(tot)} : null,
+    recibe: nom, conCI: true, ci,
+    archivo: `comprobante_adelanto_${a.fecha || today()}_${archNom(nom)}`
+  });
 }
 function cardPagoProp(sem) {
   const e = propEstado(sem), st = S.semanasPropina.find(s => s.id === sem) || {}, w = semanaPropina(sem);
@@ -1118,7 +1200,7 @@ function vPagos() {
         <div id="fpSuma" class="small" style="margin:4px 0 8px">${fpSumaTxt(fd, e.monto ?? null, e.moneda || "$")}</div>
         <div class="btns"><button class="b small" type="button" data-act="fpAdd">+ Agregar forma de pago</button></div></div>
       <label class="fl wide">Notas<input id="pg_not" name="notas" value="${esc(e.notas || "")}"></label>
-      <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Agregar"}</button>${e.id ? `<button class="b" type="button" data-act="cancelPago">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delPago" data-id="${e.id}">Borrar</button>` : ""}</div>
+      <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Agregar"}</button>${e.id && (e.estado === "Pagado" || formasDe(e).some(f => f.hecha)) ? `<button class="b" type="button" data-act="compPago" data-id="${e.id}">Comprobante (PDF)</button>` : ""}${e.id ? `<button class="b" type="button" data-act="cancelPago">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delPago" data-id="${e.id}">Borrar</button>` : ""}</div>
       ${avisoBorrar("pago", e.id)}
     </form>
   </div>
@@ -1188,6 +1270,8 @@ document.addEventListener("click", async ev => {
     case "semNext": ui.semana = addDays(ui.semana, 7); render(); break;
     case "verSem": ui.semana = id; render(); window.scrollTo(0, 0); break;
     case "reciboProp": descargarReciboProp(id); break;
+    case "compPago": comprobantePago(id); break;
+    case "compAdel": comprobanteAdel(id); break;
     case "goProp": tab = "propinas"; ui.semana = id; ui.editing = {}; ui.resFicha = null; render(); $("#propPago")?.scrollIntoView({block: "start"}); break;
     case "propParte": { const r = reservas().find(x => x.k === id); if (!r) break; tab = tabFuente(r.fuente); ui.editing = {}; ui.resFicha = r.k; render(); $("#resCard")?.scrollIntoView({block: "start"}); break; }
     case "newPer": ui.editing.per = "nuevo"; render(); $("#fPer input[name=nombre]")?.focus(); break;
