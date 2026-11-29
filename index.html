@@ -142,7 +142,7 @@ let toastT;
 const toast = msg => { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2200); };
 
 /* ---------- estado ---------- */
-const COLS = ["personal","personalPrivado","movimientos","adelantos","cajaFuerte","arqueos","propinas","semanasPropina","pagos","pendientesDrive","temas"];
+const COLS = ["personal","personalPrivado","movimientos","adelantos","cajaFuerte","arqueos","propinas","semanasPropina","propinasEfectivo","pagos","pendientesDrive","temas"];
 const S = {cfg: {cotizacion: 41, diasAcreditacion: 15}, ready: {}, canWrite: true};
 COLS.forEach(c => S[c] = []);
 let db = null, dl = true;
@@ -296,6 +296,8 @@ function avisoReserva(fuente, monto, moneda, excluir) {
 }
 const tabFuente = fuente => fuente === "Fondo de dueños" ? "caja" : "fuerte";
 /* propina pagada desde el fondo o los retiros: cada parte es un gasto del fondo o una salida de retiros con semanaPropina */
+/* efectivo de dueños (retiro del banco): solo registra la entrega, no toca Retiros de caja ni el Fondo de dueños */
+const EF_DUENOS = "Efectivo de dueños (retiro del banco)";
 const semLbl = s => "Propina semana del " + fmtD(s).slice(0, 5);
 const resTipo = r => r.prop ? "Propina de tarjeta" : RES_TIPO[r.tipo];
 function partesProp(sem) {
@@ -304,6 +306,7 @@ function partesProp(sem) {
     if (x.pesos) out.push({...base, k: "cf:" + x.id + ":$", monto: x.pesos, moneda: "$", eq: x.pesos});
     if (x.dolares) out.push({...base, k: "cf:" + x.id + ":u", monto: x.dolares, moneda: "US$", eq: x.dolares * (x.cotizacion || S.cfg.cotizacion)}); });
   S.movimientos.forEach(m => { if (m.semanaPropina !== sem || m.tipo !== "Egreso" || !m.monto) return; out.push({col: "movimientos", id: m.id, k: "mov:" + m.id, fuente: "Fondo de dueños", fecha: m.fecha || null, hecha: m.estado !== "Pendiente de pago", monto: m.monto, moneda: m.moneda === "US$" ? "US$" : "$", eq: enPesos(m.monto, m.moneda, m.cotizacion), reg: m}); });
+  S.propinasEfectivo.forEach(x => { if (x.semanaPropina !== sem || !x.monto) return; const u = x.moneda === "US$"; out.push({col: "propinasEfectivo", id: x.id, k: "ed:" + x.id, fuente: EF_DUENOS, ed: true, fecha: x.fecha || null, hecha: x.estado === "Entregada", monto: x.monto, moneda: u ? "US$" : "$", eq: u ? x.monto * (x.cotizacion || S.cfg.cotizacion) : x.monto, reg: x}); });
   return sortBy(out, "fecha");
 }
 function propEstado(sem) {
@@ -812,8 +815,9 @@ async function descargarReciboProp(sem) {
   const {jsPDF} = window.jspdf, doc = new jsPDF({unit: "mm", format: "a4"}), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
   const logo = document.querySelector("img.logo")?.src;
   const total = Math.round(e.ent), fEnt = hechas.map(p => p.fecha).filter(Boolean).sort().pop() || today();
-  const pes = {}; let usdT = 0, usdEq = 0, cotU = S.cfg.cotizacion;
-  hechas.forEach(p => { if (p.moneda === "US$") { usdT += p.monto; usdEq += p.eq; cotU = p.reg.cotizacion || cotU; } else pes[p.fuente] = (pes[p.fuente] || 0) + p.monto; });
+  const pes = {}, usF = {}; let usdT = 0, usdEq = 0, cotU = S.cfg.cotizacion;
+  const fLbl = f => f === EF_DUENOS ? "Efectivo de dueños, retiro del banco" : f;
+  hechas.forEach(p => { if (p.moneda === "US$") { usdT += p.monto; usdEq += p.eq; cotU = p.reg.cotizacion || cotU; usF[p.fuente] = (usF[p.fuente] || 0) + p.monto; } else pes[p.fuente] = (pes[p.fuente] || 0) + p.monto; });
   const pesT = Object.values(pes).reduce((a, b) => a + b, 0);
   const dias = w.dias.filter(r => r.t), dd = f => dia(f) + " " + fmtD(f).slice(0, 5);
   const rango = dias.length ? `del ${dd(dias[0].f)}/${dias[0].f.slice(0, 4)} al ${dd(dias[dias.length - 1].f)}/${dias[dias.length - 1].f.slice(0, 4)}` : `del ${fmtD(sem)} al ${fmtD(addDays(sem, 6))}`;
@@ -831,8 +835,8 @@ async function descargarReciboProp(sem) {
     doc.splitTextToSize(`Recibí de MANDU SAS (Toro Negro) la suma de ${p0(total)} (${enLetras(total)} pesos uruguayos) por la propina cobrada con tarjeta ${rango}, entregada en efectivo así:`, W - 36).forEach(l => { doc.text(l, x, y); y += 5.5; });
     doc.setFontSize(9.5);
     const lin = [];
-    if (pesT) lin.push(`• ${p0(pesT)} en pesos` + (Object.keys(pes).length > 1 ? " (" + Object.entries(pes).map(([f, m]) => f + " " + p0(m)).join(" y ") + ")" : " (" + Object.keys(pes)[0] + ")"));
-    if (usdT) lin.push(`• US$ ${nf0.format(usdT)} a $ ${nf0.format(cotU)} = ${p0(usdEq)}`);
+    if (pesT) lin.push(`• ${p0(pesT)} en pesos` + (Object.keys(pes).length > 1 ? " (" + Object.entries(pes).map(([f, m]) => fLbl(f) + " " + p0(m)).join(" y ") + ")" : " (" + fLbl(Object.keys(pes)[0]) + ")"));
+    if (usdT) lin.push(`• US$ ${nf0.format(usdT)} a $ ${nf0.format(cotU)} = ${p0(usdEq)}` + (Object.keys(usF).length > 1 ? " (" + Object.entries(usF).map(([f, m]) => fLbl(f) + " US$ " + nf0.format(m)).join(" y ") + ")" : " (" + fLbl(Object.keys(usF)[0]) + ")"));
     lin.forEach(l => { doc.text(l, x + 4, y); y += 5; });
     y += 2; const cols = [x, x + 45, x + 80, x + 115]; doc.setFont("helvetica", "bold"); doc.setFontSize(8.5);
     ["Día", "Turno día", "Turno noche", "Total"].forEach((t, i) => doc.text(t, cols[i], y)); y += 1.5; doc.line(x, y, x + 140, y); y += 4; doc.setFont("helvetica", "normal");
@@ -851,18 +855,20 @@ async function descargarReciboProp(sem) {
 }
 function cardPagoProp(sem) {
   const e = propEstado(sem), st = S.semanasPropina.find(s => s.id === sem) || {}, w = semanaPropina(sem);
-  const orden = ["Retiros de caja", "Fondo de dueños"], fuentes = orden.filter(fu => niv(tabFuente(fu)) >= 1), puede = orden.filter(fu => niv(tabFuente(fu)) >= 2);
+  const orden = ["Retiros de caja", "Fondo de dueños"], fuentes = orden.filter(fu => niv(tabFuente(fu)) >= 1), puede = [...orden.filter(fu => niv(tabFuente(fu)) >= 2), ...(niv("propinas") >= 2 ? [EF_DUENOS] : [])];
   const box = "border:1px solid var(--line);border-radius:10px;padding:10px 12px";
   const t = (lbl, val, note, cls = "") => `<div class="tile" style="${box}"><div class="label">${lbl}</div><div class="num ${cls}">${val}</div>${note ? `<div class="note">${note}</div>` : ""}</div>`;
   const sal = fu => { const s = saldoFuente(fu), r = reservado(fu), dp = s.pesos - r.pesos, du = s.usd - r.usd;
     return `<div class="tile click" data-act="verReservas" data-id="${esc(fu)}" style="${box};cursor:pointer" title="Ver lo reservado de ${esc(fu)}"><div class="label">${esc(fu)}: disponible</div><div class="num ${dp < 0 ? "neg" : ""}">${pesos(dp)}</div>${s.usd || r.usd ? `<div class="num" style="font-size:1.1em">+ ${usd(du)}</div>` : ""}<div class="note">Saldo ${pesos(s.pesos)}${s.usd ? " y " + usd(s.usd) : ""} · reservado ${pesos(r.pesos)}${r.usd ? " y " + usd(r.usd) : ""} · <u>ver reservas</u></div></div>`; };
-  const fila = p => `<tr class="click" data-act="propParte" data-id="${esc(p.k)}"><td>${p.fecha ? fmtD(p.fecha) : "—"}</td><td>${esc(p.fuente)}</td><td class="n">${money(p.monto, p.moneda)}${p.moneda === "US$" ? `<div class="muted small">${pesos(p.eq)}</div>` : ""}</td><td class="n">${p.hecha ? '<span class="pill good">Entregada</span>' : `<span class="pill warn">Reservada</span>${niv(tabFuente(p.fuente)) >= 3 ? ` <button class="b small" type="button" data-act="resHecha" data-id="${esc(p.k)}">Marcar entregada</button>` : ""}`}</td></tr>`;
+  const fila = p => p.ed ? `<tr><td>${p.fecha ? fmtD(p.fecha) : "—"}</td><td>${esc(p.fuente)}<div class="muted small">No toca ningún saldo</div></td><td class="n">${money(p.monto, p.moneda)}${p.moneda === "US$" ? `<div class="muted small">${pesos(p.eq)}</div>` : ""}</td><td class="n">${p.hecha ? '<span class="pill good">Entregada</span>' : '<span class="pill warn">Pendiente</span>'}${niv("propinas") >= 3 ? `${p.hecha ? "" : ` <button class="b small" type="button" data-act="edHecha" data-id="${esc(p.id)}">Marcar entregada</button>`} <button class="b small" type="button" data-act="edBorrar" data-id="${esc(p.id)}">Borrar</button>` : ""}</td></tr>`
+    : `<tr class="click" data-act="propParte" data-id="${esc(p.k)}"><td>${p.fecha ? fmtD(p.fecha) : "—"}</td><td>${esc(p.fuente)}</td><td class="n">${money(p.monto, p.moneda)}${p.moneda === "US$" ? `<div class="muted small">${pesos(p.eq)}</div>` : ""}</td><td class="n">${p.hecha ? '<span class="pill good">Entregada</span>' : `<span class="pill warn">Reservada</span>${niv(tabFuente(p.fuente)) >= 3 ? ` <button class="b small" type="button" data-act="resHecha" data-id="${esc(p.k)}">Marcar entregada</button>` : ""}`}</td></tr>`;
   const fDef = w.entrega > today() ? w.entrega : today();
   return `<div class="card" id="propPago"><div class="toolbar"><h3 style="margin:0">Pago de la propina</h3>${st.entregada ? '<span class="pill good">Entregada</span>' : e.res ? '<span class="pill warn">Reservada</span>' : e.ent ? '<span class="pill warn">Entregada en parte</span>' : ""}</div>
     <p class="muted small" style="margin:6px 0 10px">Apartá la plata de la propina de esta semana desde Retiros de caja o el Fondo de dueños. Se puede partir entre los dos, y en pesos o dólares. Lo reservado queda separado del disponible hasta que lo marcás entregado, y ahí se descuenta del saldo. Cuando todo está entregado y cubre el total, la semana queda entregada sola.</p>
+    <p class="muted small" style="margin:-4px 0 10px">Si los dueños traen la plata del banco, elegí <b>${esc(EF_DUENOS)}</b>: queda registrada la entrega, pero no descuenta de Retiros de caja ni del Fondo de dueños.</p>
     <div class="grid">${t("Total de la semana", pesos(e.total))}${t("Entregado", pesos(e.ent), "", e.ent ? "pos" : "")}${t("Reservado", pesos(e.res))}${t("Falta cubrir", pesos(e.falta), e.falta ? "Sin reservar ni entregar" : "Cubierto", e.falta ? "neg" : "")}</div>
     ${fuentes.length ? `<h3 style="margin:14px 0 8px;font-size:1em">De dónde puede salir</h3><div class="grid">${fuentes.map(sal).join("")}</div>` : ""}
-    ${e.ps.length ? `<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Fecha</th><th>Sale de</th><th class="n">Monto</th><th class="n">Estado</th></tr></thead><tbody>${e.ps.map(fila).join("")}</tbody></table></div><p class="muted small" style="margin:6px 0 0">Tocá una fila para ver su ficha en ${e.ps.some(p => p.fuente === "Fondo de dueños") && e.ps.some(p => p.fuente === "Retiros de caja") ? "Retiros de caja o Fondo de dueños" : esc(e.ps[0].fuente)}.</p>` : ""}
+    ${e.ps.length ? `<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Fecha</th><th>Sale de</th><th class="n">Monto</th><th class="n">Estado</th></tr></thead><tbody>${e.ps.map(fila).join("")}</tbody></table></div><p class="muted small" style="margin:6px 0 0">${e.ps.some(p => !p.ed) ? `Tocá una fila para ver su ficha en ${e.ps.some(p => p.fuente === "Fondo de dueños") && e.ps.some(p => p.fuente === "Retiros de caja") ? "Retiros de caja o Fondo de dueños" : esc(e.ps.find(p => !p.ed).fuente)}.` : ""}${e.ps.some(p => p.ed) ? " Lo del efectivo de dueños se marca o se borra desde acá." : ""}</p>` : ""}
     ${reciboPropHtml(sem, e, st)}
     ${puede.length ? `<h3 style="margin:14px 0 8px;font-size:1em">Reservar o entregar</h3><form class="f" id="fPropRes">
       <input type="hidden" name="semana" value="${esc(sem)}">
@@ -870,7 +876,7 @@ function cardPagoProp(sem) {
       <label class="fl">Monto<input id="pr_monto" name="monto" inputmode="decimal" required value="${e.falta || ""}"></label>
       <label class="fl">Moneda<select id="pr_mon" name="moneda">${opts(["$","US$"], "$")}</select></label>
       <label class="fl">Fecha de entrega<input id="pr_fecha" name="fecha" type="date" value="${esc(fDef)}"></label>
-      <label class="fl">Estado<select id="pr_est" name="estado">${opts(["Reservar", "Ya entregada"], "Reservar")}</select></label>
+      <label class="fl">Estado<select id="pr_est" name="estado">${opts(puede[0] === EF_DUENOS ? ["Pendiente (todavía no la trajeron)", "Ya entregada"] : ["Reservar", "Ya entregada"], puede[0] === EF_DUENOS ? "Pendiente (todavía no la trajeron)" : "Reservar")}</select></label>
       <div class="btns wide"><button class="b primary" type="submit" ${roOnly(2)}>Guardar</button><span class="muted small">Si es en dólares, poné el monto en dólares: se cuenta a $${nf0.format(S.cfg.cotizacion)}.</span></div>
     </form>` : ""}
   </div>`;
@@ -1220,6 +1226,11 @@ document.addEventListener("click", async ev => {
       else if (r.tipo === "mov") { tab = "caja"; ui.editing = {mov: r.id}; }
       else { tab = "fuerte"; ui.editing = {cf: r.id}; }
       render(); window.scrollTo(0, 0); if (r.tipo === "mov") $("#fMov")?.scrollIntoView({block: "center"}); break; }
+    case "edHecha": { const x = S.propinasEfectivo.find(y => y.id === id); if (!x || x.estado === "Entregada") break;
+      if (await patch("propinasEfectivo", id, {estado: "Entregada", fecha: today()})) toast("Propina entregada con efectivo de dueños. No se descontó de ningún saldo" + (await chequearPropEntregada(x.semanaPropina, id) ? ". La semana quedó entregada" : "")); break; }
+    case "edBorrar": { const x = S.propinasEfectivo.find(y => y.id === id); if (!x) break;
+      const st = S.semanasPropina.find(s => s.id === x.semanaPropina) || {};
+      try { await db.collection("propinasEfectivo").doc(id).delete(); if (st.entregada && x.estado === "Entregada") await save("semanasPropina", x.semanaPropina, {acreditada: !!st.acreditada, entregada: false}); toast("Borrado"); } catch (e) { toast("No se pudo borrar"); } break; }
     case "resHecha": { const r = reservas().find(x => x.k === id); if (!r || r.hecha) break;
       if (nivRes(r.tipo) < 3) { toast("Solo un editor puede marcarlo como hecho"); break; }
       if (r.tipo === "pago") await marcarForma(r.pagoId, r.i);
@@ -1273,6 +1284,12 @@ document.addEventListener("submit", async ev => {
   } else if (f.id === "fPropRes") {
     const monto = numIn(d.monto); if (monto == null || monto <= 0) { toast("Poné un monto válido"); return; }
     const sem = d.semana, hecha = d.estado === "Ya entregada", fecha = hecha && (!d.fecha || d.fecha > today()) ? today() : d.fecha || today(), u = d.moneda === "US$", lbl = semLbl(sem), nid = uid(), cot = S.cfg.cotizacion;
+    if (d.desde === EF_DUENOS) {
+      if (!(await save("propinasEfectivo", nid, {semanaPropina: sem, fecha, monto, moneda: u ? "US$" : "$", cotizacion: u ? cot : null, estado: hecha ? "Entregada" : "Pendiente", notas: "Desde Propinas", cargadoPor: S.perfil?.nombre || ""}))) return;
+      const fin = hecha && await chequearPropEntregada(sem, nid, u ? monto * cot : monto);
+      toast(hecha ? "Entregada con efectivo de dueños. No se descontó de ningún saldo" + (fin ? ". La semana quedó entregada" : "") : "Anotada como pendiente con efectivo de dueños. Marcala entregada cuando la traigan");
+      render(); return;
+    }
     if (!FUENTES.includes(d.desde)) { toast("Elegí de dónde sale"); return; }
     const av = hecha ? "" : avisoReserva(d.desde, monto, u ? "US$" : "$", null);
     const ok = d.desde === "Retiros de caja"
@@ -1378,6 +1395,8 @@ document.addEventListener("change", async ev => {
     if (String(numIn(t.value) ?? t.value.trim()) === String(cur)) delete ui.propDraft[k]; else ui.propDraft[k] = t.value.trim();
     t.classList.toggle("dirty", k in ui.propDraft);
     $("#btnProp").textContent = propBtnTxt(); $("#propEstado").textContent = Object.keys(ui.propDraft).length ? "Hay cambios sin guardar" : "Todo guardado";
+  } else if (t.id === "pr_desde") {
+    const es = $("#pr_est"); if (es) { const ya = es.value === "Ya entregada"; es.innerHTML = opts(t.value === EF_DUENOS ? ["Pendiente (todavía no la trajeron)", "Ya entregada"] : ["Reservar", "Ya entregada"], ya ? "Ya entregada" : t.value === EF_DUENOS ? "Pendiente (todavía no la trajeron)" : "Reservar"); }
   } else if (t.id === "pr_recibe") {
     const cur = S.semanasPropina.find(s => s.id === ui.semana) || {};
     if (await save("semanasPropina", ui.semana, {acreditada: !!cur.acreditada, entregada: !!cur.entregada, recibe: t.value || null})) toast(t.value ? "Guardado a quién se entrega" : "Sacado");

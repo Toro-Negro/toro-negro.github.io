@@ -382,3 +382,24 @@ create policy p_upd on public.temas for update to authenticated using (public.ni
 create policy p_del on public.temas for delete to authenticated using (public.nivel('temas') >= 3);
 do $$ begin execute 'alter publication supabase_realtime add table public.temas'; exception when duplicate_object then null; end $$;
 alter table "cajaFuerte" add column if not exists estado text;
+
+-- Propina pagada con efectivo de dueños (retiro del banco): no toca Retiros de caja ni el Fondo de dueños
+create table if not exists public."propinasEfectivo" (
+  id text primary key default gen_random_uuid()::text,
+  "semanaPropina" text not null,  -- lunes de la semana
+  fecha date, monto numeric, moneda text default '$', cotizacion numeric,
+  estado text default 'Pendiente', -- Pendiente / Entregada
+  notas text, "cargadoPor" text,
+  actualizado timestamptz default now()
+);
+alter table public."propinasEfectivo" enable row level security;
+grant select, insert, update, delete on public."propinasEfectivo" to authenticated;
+drop policy if exists p_sel on public."propinasEfectivo";
+drop policy if exists p_ins on public."propinasEfectivo";
+drop policy if exists p_upd on public."propinasEfectivo";
+drop policy if exists p_del on public."propinasEfectivo";
+create policy p_sel on public."propinasEfectivo" for select to authenticated using (public.nivel('propinas') >= 1);
+create policy p_ins on public."propinasEfectivo" for insert to authenticated with check (public.nivel('propinas') >= 2);
+create policy p_upd on public."propinasEfectivo" for update to authenticated using (public.nivel('propinas') >= 3) with check (public.nivel('propinas') >= 3);
+create policy p_del on public."propinasEfectivo" for delete to authenticated using (public.nivel('propinas') >= 3);
+do $$ begin alter publication supabase_realtime add table public."propinasEfectivo"; exception when duplicate_object then null; end $$;
