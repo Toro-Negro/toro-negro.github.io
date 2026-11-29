@@ -876,7 +876,8 @@ async function comprobantePdf(c) {
       doc.setFont("helvetica", "bold"); doc.text(k + ":", x, y); doc.setFont("helvetica", "normal");
       const ls = doc.splitTextToSize(String(v), W - 36 - 38); ls.slice(0, 2).forEach((l, i) => doc.text(l, x + 40, y + i * 4.3)); y += Math.min(ls.length, 2) * 4.3 + 0.6;
     });
-    if (c.tabla && c.tabla.filas.length) {
+    if (c.cuerpo) c.cuerpo(doc, x, y, y0, W);
+    else if (c.tabla && c.tabla.filas.length) {
       y += 2; doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.text(c.tabla.titulo, x, y); y += 4.5;
       const cols = [x, x + 28, x + 110]; doc.setFontSize(8.5);
       ["Fecha", "Detalle", "Monto"].forEach((t, i) => doc.text(t, cols[i] + (i === 2 ? 30 : 0), y, i === 2 ? {align: "right"} : {})); y += 1.5; doc.line(x, y, x + 140, y); y += 4; doc.setFont("helvetica", "normal");
@@ -886,10 +887,10 @@ async function comprobantePdf(c) {
       doc.line(x, y - 2.5, x + 140, y - 2.5); doc.setFont("helvetica", "bold"); doc.text(c.tabla.totalLbl, x, y + 1); doc.text(c.tabla.total, cols[2] + 30, y + 1, {align: "right"});
     }
     const yb = y0 + 108; doc.setFont("helvetica", "normal"); doc.setFontSize(10);
-    doc.text("Recibe: " + c.recibe, x, yb - 8);
-    doc.text("Fecha: " + fmtD(c.fecha), x, yb - 2); if (c.conCI) doc.text("C.I.: " + (c.ci || "______________________"), W - 95, yb - 2);
-    doc.line(x, yb + 12, x + 70, yb + 12); doc.line(W - 95, yb + 12, W - 18, yb + 12); doc.setFontSize(8.5);
-    doc.text("Firma de quien recibe", x, yb + 16); doc.text("Entrega: " + (S.perfil?.nombre || "") + " (administración)", W - 95, yb + 16);
+    doc.text("Recibe: " + c.recibe, x, yb - 1);
+    doc.text("Fecha: " + fmtD(c.fecha), x, yb + 4.5); if (c.conCI) doc.text("C.I.: " + (c.ci || "______________________"), W - 95, yb + 4.5);
+    doc.line(x, yb + 13, x + 70, yb + 13); doc.line(W - 95, yb + 13, W - 18, yb + 13); doc.setFontSize(8.5);
+    doc.text("Firma de quien recibe", x, yb + 17); doc.text("Entrega: " + (S.perfil?.nombre || "") + " (administración)", W - 95, yb + 17);
   };
   uno(8, "ORIGINAL"); doc.setLineDashPattern([1.5, 1.5], 0); doc.setDrawColor(190); doc.line(8, H / 2, W - 8, H / 2); doc.setLineDashPattern([], 0);
   uno(H / 2 + 6, "COPIA PARA LA EMPRESA");
@@ -922,17 +923,46 @@ function comprobanteAdel(id) {
   if (a.estado !== "Entregado") { toast("El adelanto todavía no está entregado"); return; }
   const nom = nombreAdel(a), per = S.personal.find(p => p.id === a.personaId) || perDeNombre(a.empleado);
   const ci = per && priv("documentos") ? (per.documento || "").trim() : "";
-  const k = adelKey(a), pend = sortBy(S.adelantos.filter(x => adelKey(x) === k && x.estado === "Entregado" && !x.descontado), "fecha");
-  const tot = pend.reduce((s, x) => s + (x.monto || 0), 0);
+  const k = adelKey(a), fA = a.fecha || today(), mes = fA.slice(0, 7);
+  const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"], mesTxt = MESES[+mes.slice(5) - 1] + " " + mes.slice(0, 4);
+  const sinDesc = S.adelantos.filter(x => adelKey(x) === k && x.id !== a.id && x.estado === "Entregado" && !x.descontado);
+  const ant = sortBy(sinDesc.filter(x => (x.fecha || "").slice(0, 7) === mes && (x.fecha || "") <= fA), "fecha");
+  const viejos = sinDesc.filter(x => (x.fecha || "") < mes + "-01");
+  const tAnt = ant.reduce((s, x) => s + (x.monto || 0), 0), tViejos = viejos.reduce((s, x) => s + (x.monto || 0), 0);
+  const tMes = tAnt + (a.descontado ? 0 : a.monto || 0);
+  const cuerpo = (doc, x, y, y0, W) => {
+    // el adelanto de ahora, destacado
+    const bw = W - 36; doc.setFillColor(242, 242, 242); doc.setDrawColor(170); doc.roundedRect(x, y, bw, a.notas ? 17 : 12.5, 2, 2, "FD");
+    doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(90); doc.text("ADELANTO DE AHORA", x + 3, y + 4.5);
+    doc.setTextColor(0); doc.setFontSize(10.5); doc.text(fmtD(a.fecha), x + 3, y + 10); doc.setFont("helvetica", "normal"); doc.text("Sale de: " + (a.origen || "Fondo de dueños"), x + 30, y + 10);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.text(pesos(a.monto), x + bw - 3, y + 10, {align: "right"});
+    if (a.notas) { doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text(corto("Nota: " + a.notas, 110), x + 3, y + 14.8); }
+    y += (a.notas ? 17 : 12.5) + 5;
+    // historial chico del mes
+    doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.text(`Adelantos anteriores de ${mesTxt} sin descontar`, x, y); y += 3.8;
+    doc.setFontSize(7.5);
+    if (!ant.length) { doc.setFont("helvetica", "normal"); doc.setTextColor(110); doc.text("No tiene otros adelantos este mes.", x, y); doc.setTextColor(0); y += 4; }
+    else {
+      const R = x + bw - 3, cx = [x, x + 24, x + 62, R]; doc.setTextColor(90); ["Fecha", "Sale de", "Nota"].forEach((t, i) => doc.text(t, cx[i], y)); doc.text("Monto", cx[3], y, {align: "right"}); doc.setTextColor(0);
+      y += 1.2; doc.setDrawColor(200); doc.line(x, y, R, y); y += 3; doc.setFont("helvetica", "normal");
+      const max = Math.max(1, Math.floor((y0 + 92 - (viejos.length ? 4.5 : 0) - y) / 3.4)), vis = ant.length > max ? ant.slice(ant.length - (max - 1)) : ant;
+      if (ant.length > vis.length) { const r = ant.slice(0, ant.length - vis.length); doc.setTextColor(110); doc.text(`${r.length} adelantos anteriores (del ${fmtD(r[0].fecha).slice(0, 5)} al ${fmtD(r[r.length - 1].fecha).slice(0, 5)})`, cx[0], y); doc.text(pesos(r.reduce((s, z) => s + (z.monto || 0), 0)), cx[3], y, {align: "right"}); doc.setTextColor(0); y += 3.4; }
+      vis.forEach(r => { doc.text(fmtD(r.fecha), cx[0], y); doc.text(corto(r.origen || "Fondo de dueños", 22), cx[1], y); doc.text(corto(r.notas || "", 60), cx[2], y); doc.text(pesos(r.monto), cx[3], y, {align: "right"}); y += 3.4; });
+      doc.line(x, y - 2.3, R, y - 2.3); doc.setFont("helvetica", "bold"); doc.text("Subtotal anteriores", x, y + 0.5); doc.text(pesos(tAnt), cx[3], y + 0.5, {align: "right"}); y += 4;
+    }
+    // total del mes
+    y += 1; doc.setFont("helvetica", "bold"); doc.setFontSize(10);
+    doc.text(a.descontado ? `Este adelanto ya se descontó${a.descontadoFecha ? " el " + fmtD(a.descontadoFecha) : ""}. Queda de ${mesTxt}:` : `Total de ${mesTxt} a descontar del próximo sueldo:`, x, y);
+    doc.text(pesos(tMes), x + bw - 3, y, {align: "right"});
+    if (!a.descontado && ant.length) { doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(90); doc.text(`(anteriores ${pesos(tAnt)} + este adelanto ${pesos(a.monto)})`, x, y + 3.8); doc.setTextColor(0); y += 3.8; }
+    if (viejos.length) { doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.text(`Además queda sin descontar de meses anteriores: ${pesos(tViejos)} (${viejos.length} ${viejos.length === 1 ? "adelanto" : "adelantos"}).`, x, y + 4.5); }
+  };
   comprobantePdf({
-    titulo: "Comprobante de adelanto", nro: nroComp("AD", a.id), monto: a.monto || 0, moneda: "$", fecha: a.fecha || today(),
+    titulo: "Comprobante de adelanto", nro: nroComp("AD", a.id), monto: a.monto || 0, moneda: "$", fecha: fA,
     porque: "en concepto de adelanto de sueldo, que se descuenta completo de mi próximo sueldo",
-    detalle: [["Persona", nom + (per?.cargo ? " · " + per.cargo : "") + (per?.sector ? " · " + (per.sector === "Sala" ? "Salón" : per.sector) : "")], ["Sale de", a.origen || "Fondo de dueños"], ["Detalle", a.notas],
-      ["Estado", a.descontado ? "Ya descontado del sueldo" + (a.descontadoFecha ? " el " + fmtD(a.descontadoFecha) : "") : ""],
-      ["Queda por descontar", pend.length ? pesos(tot) + " del próximo sueldo" : "Nada"]],
-    tabla: pend.length ? {titulo: "Adelantos que quedan por descontar del próximo sueldo", filas: pend.map(x => [fmtD(x.fecha), x.id === a.id ? "Este adelanto" + (x.notas ? " · " + x.notas : "") : (x.notas || "Adelanto"), pesos(x.monto)]), totalLbl: "Total a descontar", total: pesos(tot)} : null,
-    recibe: nom, conCI: true, ci,
-    archivo: `comprobante_adelanto_${a.fecha || today()}_${archNom(nom)}`
+    detalle: [], cuerpo,
+    recibe: nom + (per?.cargo ? " · " + per.cargo : "") + (per?.sector ? " · " + (per.sector === "Sala" ? "Salón" : per.sector) : ""), conCI: true, ci,
+    archivo: `comprobante_adelanto_${fA}_${archNom(nom)}`
   });
 }
 function cardPagoProp(sem) {
