@@ -890,7 +890,7 @@ async function comprobantePdf(c) {
     doc.text("Recibe: " + c.recibe, x, yb - 1);
     doc.text("Fecha: " + fmtD(c.fecha), x, yb + 4.5); if (c.conCI) doc.text("C.I.: " + (c.ci || "______________________"), W - 95, yb + 4.5);
     doc.line(x, yb + 13, x + 70, yb + 13); doc.line(W - 95, yb + 13, W - 18, yb + 13); doc.setFontSize(8.5);
-    doc.text("Firma de quien recibe", x, yb + 17); doc.text("Entrega: " + (S.perfil?.nombre || "") + " (administración)", W - 95, yb + 17);
+    doc.text("Firma de quien recibe", x, yb + 17); doc.text("Firma de la administración", W - 95, yb + 17);
   };
   uno(8, "ORIGINAL"); doc.setLineDashPattern([1.5, 1.5], 0); doc.setDrawColor(190); doc.line(8, H / 2, W - 8, H / 2); doc.setLineDashPattern([], 0);
   uno(H / 2 + 6, "COPIA PARA LA EMPRESA");
@@ -933,7 +933,7 @@ function comprobanteAdel(id) {
   const cuerpo = (doc, x, y, y0, W) => {
     // el adelanto de ahora, destacado
     const bw = W - 36; doc.setFillColor(242, 242, 242); doc.setDrawColor(170); doc.roundedRect(x, y, bw, a.notas ? 17 : 12.5, 2, 2, "FD");
-    doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(90); doc.text("ADELANTO DE AHORA", x + 3, y + 4.5);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(90); doc.text("ADELANTO ACTUAL", x + 3, y + 4.5);
     doc.setTextColor(0); doc.setFontSize(10.5); doc.text(fmtD(a.fecha), x + 3, y + 10); doc.setFont("helvetica", "normal"); doc.text("Sale de: " + (a.origen || "Fondo de dueños"), x + 30, y + 10);
     doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.text(pesos(a.monto), x + bw - 3, y + 10, {align: "right"});
     if (a.notas) { doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text(corto("Nota: " + a.notas, 110), x + 3, y + 14.8); }
