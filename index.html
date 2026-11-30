@@ -906,9 +906,9 @@ async function comprobantePdf(c) {
   try { await cargarScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"); } catch (err) { toast("No se pudo cargar el generador de PDF. Probá de nuevo."); return; }
   const {jsPDF} = window.jspdf, doc = new jsPDF({unit: "mm", format: "a4"}), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
   const logo = document.querySelector("img.logo")?.src, dol = c.moneda === "US$";
-  const m0 = s => (dol ? "US$ " : "$ ") + nf0.format(Math.round(s));
+  const m0 = s => (dol ? "US$ " : "$ ") + nf0.format(Math.round(s)), alto = c.aclaracion ? 136 : 128;
   const uno = (y0, copia) => {
-    const x = 18; doc.setDrawColor(150); doc.roundedRect(12, y0, W - 24, 128, 4, 4);
+    const x = 18; doc.setDrawColor(150); doc.roundedRect(12, y0, W - 24, alto, 4, 4);
     if (logo) { try { doc.addImage(logo, "JPEG", x, y0 + 5, 26, 17); } catch (err) {} }
     doc.setTextColor(0); doc.setFont("helvetica", "bold"); doc.setFontSize(15); doc.text(c.titulo, x + 30, y0 + 11);
     doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(85);
@@ -932,6 +932,17 @@ async function comprobantePdf(c) {
       vis.forEach(r => { doc.text(r[0], cols[0], y); doc.text(corto(r[1] || "", 48), cols[1], y); doc.text(r[2], cols[2] + 30, y, {align: "right"}); y += 4.2; });
       if (fs.length > vis.length) { doc.setTextColor(110); doc.text(`y ${fs.length - vis.length} más`, cols[1], y); doc.setTextColor(0); y += 4.2; }
       doc.line(x, y - 2.5, x + 140, y - 2.5); doc.setFont("helvetica", "bold"); doc.text(c.tabla.totalLbl, x, y + 1); doc.text(c.tabla.total, cols[2] + 30, y + 1, {align: "right"});
+    }
+    if (c.aclaracion) {
+      // firma amplia: a la izquierda firma y aclaración de quien recibe, a la derecha la administración
+      const yb = y0 + 98; doc.setFont("helvetica", "normal"); doc.setFontSize(10);
+      doc.text((c.recibeLbl || "Recibe") + ": " + c.recibe, x, yb);
+      doc.text("Fecha: " + (c.fecha ? fmtD(c.fecha) : "____ / ____ / ________"), x, yb + 5.5); if (c.conCI) doc.text("C.I.: " + (c.ci || "______________________"), W - 95, yb + 5.5);
+      doc.setDrawColor(120); doc.line(x, yb + 21, x + 80, yb + 21); doc.line(W - 95, yb + 21, W - 18, yb + 21);
+      doc.line(x, yb + 31.5, x + 80, yb + 31.5); doc.setFontSize(8.5);
+      doc.text(c.firmaIzq || "Firma de quien recibe", x, yb + 25); doc.text("Firma de la administración", W - 95, yb + 25);
+      doc.text("Aclaración (nombre y apellido)", x, yb + 35.5);
+      return;
     }
     const yb = y0 + 108; doc.setFont("helvetica", "normal"); doc.setFontSize(10);
     doc.text((c.recibeLbl || "Recibe") + ": " + c.recibe, x, yb - 1);
@@ -992,7 +1003,7 @@ function comprobanteAdel(id) {
     else {
       const R = x + bw - 3, cx = emp ? [x, x + 24, x + 62, R] : [x, null, x + 24, R]; doc.setTextColor(90); ["Fecha", "Sale de", "Nota"].forEach((t, i) => cx[i] != null && doc.text(t, cx[i], y)); doc.text("Monto", cx[3], y, {align: "right"}); doc.setTextColor(0);
       y += 1.2; doc.setDrawColor(200); doc.line(x, y, R, y); y += 3; doc.setFont("helvetica", "normal");
-      const max = Math.max(1, Math.floor((y0 + 92 - (viejos.length ? 4.5 : 0) - y) / 3.4)), vis = ant.length > max ? ant.slice(ant.length - (max - 1)) : ant;
+      const max = Math.max(1, Math.floor((y0 + 82 - (viejos.length ? 4.5 : 0) - y) / 3.4)), vis = ant.length > max ? ant.slice(ant.length - (max - 1)) : ant;
       if (ant.length > vis.length) { const r = ant.slice(0, ant.length - vis.length); doc.setTextColor(110); doc.text(`${r.length} adelantos anteriores (del ${fmtD(r[0].fecha).slice(0, 5)} al ${fmtD(r[r.length - 1].fecha).slice(0, 5)})`, cx[0], y); doc.text(pesos(r.reduce((s, z) => s + (z.monto || 0), 0)), cx[3], y, {align: "right"}); doc.setTextColor(0); y += 3.4; }
       vis.forEach(r => { doc.text(fmtD(r.fecha), cx[0], y); if (emp) doc.text(corto(r.origen || "Fondo de dueños", 22), cx[1], y); doc.text(corto(r.notas || "", 60), cx[2], y); doc.text(pesos(r.monto), cx[3], y, {align: "right"}); y += 3.4; });
       doc.line(x, y - 2.3, R, y - 2.3); doc.setFont("helvetica", "bold"); doc.text("Subtotal anteriores", x, y + 0.5); doc.text(pesos(tAnt), cx[3], y + 0.5, {align: "right"}); y += 4;
@@ -1005,9 +1016,9 @@ function comprobanteAdel(id) {
     if (viejos.length) { doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.text(`Además queda sin descontar de meses anteriores: ${pesos(tViejos)} (${viejos.length} ${viejos.length === 1 ? "adelanto" : "adelantos"}).`, x, y + 4.5); }
   };
   comprobantePdf({
-    titulo: "Comprobante de adelanto", nro: nroComp("AD", a.id), monto: a.monto || 0, moneda: "$", fecha: fA,
+    titulo: "Comprobante de adelanto de sueldo", nro: nroComp("AD", a.id), monto: a.monto || 0, moneda: "$", fecha: fA,
     porque: "en concepto de adelanto de sueldo, que se descuenta completo de mi próximo sueldo",
-    detalle: [], cuerpo,
+    detalle: [], cuerpo, aclaracion: true, firmaIzq: "Firma del empleado que recibe el adelanto",
     recibe: nom + (per?.cargo ? " · " + per.cargo : "") + (per?.sector ? " · " + (per.sector === "Sala" ? "Salón" : per.sector) : ""), conCI: true, ci,
     archivo: `comprobante_adelanto_${fA}_${archNom(nom)}`
   });
