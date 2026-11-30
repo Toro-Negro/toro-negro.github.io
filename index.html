@@ -149,7 +149,7 @@ let db = null, dl = true;
 let tab = "resumen";
 const ui = {editing: {}, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", semana: monday(today()), movSemana: ""};
 
-const TABS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retiros de caja"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["pagos","Pagos y vencimientos"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
+const TABS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retiros de caja"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["pagos","Pagos y vencimientos"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
 
 /* ---------- cálculos ---------- */
 const enPesos = (monto, moneda, cot) => moneda === "US$" ? (monto || 0) * (cot || S.cfg.cotizacion) : (monto || 0);
@@ -508,7 +508,7 @@ function renderTabs() {
 }
 function render() {
   renderTabs();
-  const views = {resumen: vResumen, caja: vCaja, fuerte: vFuerte, adelantos: vAdelantos, propinas: vPropinas, personal: vPersonal, pagos: vPagos, temas: vTemas, ajustes: vAjustes, usuarios: vUsuarios};
+  const views = {resumen: vResumen, caja: vCaja, fuerte: vFuerte, adelantos: vAdelantos, propinas: vPropinas, personal: vPersonal, pagos: vPagos, cobros: vCobros, temas: vTemas, ajustes: vAjustes, usuarios: vUsuarios};
   if (!S.perfil) return;
   const active = document.activeElement; const keepId = active && active.id;
   $("#main").innerHTML = views[tab]();
@@ -518,7 +518,7 @@ const empleadosOpts = (sel, soloActivos = true) => sortBy(S.personal, "nombre").
 const opts = (list, sel) => list.map(o => `<option ${o === sel ? "selected" : ""}>${esc(o)}</option>`).join("");
 const CATS = ["Aporte de socio","Venta","Jornal","Sueldo","Propina","Proveedor","Compra","Ajuste","Otro"];
 const NIV = {no: 0, ver: 1, cargar: 2, editar: 3};
-const SECS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retiros de caja"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["pagos","Pagos y vencimientos"],["temas","Temas internos"]];
+const SECS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retiros de caja"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["pagos","Pagos y vencimientos"],["cobros","Cobros"],["temas","Temas internos"]];
 const PRIV = [["sueldos","Sueldos"],["documentos","Documento, teléfono y nacimiento"],["cuentas","Cuenta bancaria"],["contacto","Email, domicilio y contacto de emergencia"]];
 function nivelDe(perfil, sec) {
   if (!perfil) return 0;
@@ -914,10 +914,10 @@ async function comprobantePdf(c) {
     doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(85);
     doc.text("TORO NEGRO · MANDU SAS · RUT 221089590010", x + 30, y0 + 16); doc.text("Rambla Claudio Williman (parada 19) y Av. Antonio Camacho, Maldonado", x + 30, y0 + 20);
     doc.setTextColor(0); doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.text(copia, W - 18, y0 + 11, {align: "right"});
-    doc.setFont("helvetica", "normal"); doc.text("Nº " + c.nro, W - 18, y0 + 16, {align: "right"});
+    doc.setFont("helvetica", "normal"); doc.text("Nº " + (c.nro || "____________"), W - 18, y0 + 16, {align: "right"});
     doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.text(m0(c.monto), W - 18, y0 + 23, {align: "right"});
     let y = y0 + 33; doc.setFont("helvetica", "normal"); doc.setFontSize(10.5);
-    doc.splitTextToSize(`Recibí de MANDU SAS (Toro Negro) la suma de ${m0(c.monto)} (${enLetras(c.monto)} ${dol ? "dólares estadounidenses" : "pesos uruguayos"}) ${c.porque}.`, W - 36).forEach(l => { doc.text(l, x, y); y += 5.5; });
+    doc.splitTextToSize(`${c.recibimosDe ? "Recibimos de " + c.recibimosDe : "Recibí de MANDU SAS (Toro Negro)"} la suma de ${m0(c.monto)} (${enLetras(c.monto)} ${dol ? "dólares estadounidenses" : "pesos uruguayos"}) ${c.porque}.`, W - 36).forEach(l => { doc.text(l, x, y); y += 5.5; });
     y += 1; doc.setFontSize(9.5);
     c.detalle.filter(([, v]) => v).forEach(([k, v]) => {
       doc.setFont("helvetica", "bold"); doc.text(k + ":", x, y); doc.setFont("helvetica", "normal");
@@ -934,16 +934,16 @@ async function comprobantePdf(c) {
       doc.line(x, y - 2.5, x + 140, y - 2.5); doc.setFont("helvetica", "bold"); doc.text(c.tabla.totalLbl, x, y + 1); doc.text(c.tabla.total, cols[2] + 30, y + 1, {align: "right"});
     }
     const yb = y0 + 108; doc.setFont("helvetica", "normal"); doc.setFontSize(10);
-    doc.text("Recibe: " + c.recibe, x, yb - 1);
-    doc.text("Fecha: " + fmtD(c.fecha), x, yb + 4.5); if (c.conCI) doc.text("C.I.: " + (c.ci || "______________________"), W - 95, yb + 4.5);
+    doc.text((c.recibeLbl || "Recibe") + ": " + c.recibe, x, yb - 1);
+    doc.text("Fecha: " + (c.fecha ? fmtD(c.fecha) : "____ / ____ / ________"), x, yb + 4.5); if (c.conCI) doc.text("C.I.: " + (c.ci || "______________________"), W - 95, yb + 4.5);
     doc.line(x, yb + 13, x + 70, yb + 13); doc.line(W - 95, yb + 13, W - 18, yb + 13); doc.setFontSize(8.5);
-    doc.text("Firma de quien recibe", x, yb + 17); doc.text("Firma de la administración", W - 95, yb + 17);
+    doc.text(c.firmaIzq || "Firma de quien recibe", x, yb + 17); doc.text("Firma de la administración", W - 95, yb + 17);
   };
   uno(8, "ORIGINAL"); doc.setLineDashPattern([1.5, 1.5], 0); doc.setDrawColor(190); doc.line(8, H / 2, W - 8, H / 2); doc.setLineDashPattern([], 0);
   uno(H / 2 + 6, "COPIA PARA LA EMPRESA");
   doc.save(c.archivo + ".pdf");
 }
-const archNom = s => norm(s || "").normalize("NFD").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+const archNom = s => norm(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 const nroComp = (pre, id) => pre + "-" + String(id || "").slice(-5).toUpperCase();
 const perDeNombre = n => S.personal.find(p => norm(p.nombre) === norm(n || ""));
 function comprobantePago(id) {
@@ -1114,7 +1114,7 @@ function vPersonal() {
       <label class="fl wide">Notas<input id="pe_not" name="notas" value="${esc(p.notas || "")}"></label>
       <div class="btns wide"><button class="b primary" type="submit" ${roOnly(p.id ? 3 : 2)}>${p.id ? "Guardar ficha" : "Agregar persona"}</button><button class="b" type="button" data-act="${p.id ? "verPer" : "cancelPer"}">${p.id ? "Cancelar" : "Cerrar"}</button>${p.id ? `<button class="b danger" type="button" ${roOnly(3)} data-act="delPer" data-id="${p.id}">Borrar</button>` : ""}</div>
     </form></div>`;
-  const bajaForm = p => `${p.id && !p.baja && ui.bajaAbierta === p.id ? `<form class="f" id="fBaja" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line, #ddd)">
+  const bajaForm = p => `${p.id && !p.baja && ui.bajaAbierta === p.id ? `<form class="f" id="fBaja" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">
       <div class="wide"><h3 style="margin:0">Dar de baja a ${esc(p.nombre)}</h3><p class="muted small" style="margin:4px 0 0">Queda en Personal como baja, no se borra, y le aparece al contador para procesarla en BPS.</p></div>
       <label class="fl">Último día trabajado<input id="bj_fecha" name="fecha" type="date" required value="${today()}"></label>
       <label class="fl wide">Motivo<input id="bj_mot" name="motivo" required placeholder="Ej.: renuncia, despido, fin de temporada"></label>
@@ -1323,6 +1323,63 @@ function vPagos() {
   </div>`;
 }
 
+/* ---------- cobros: comprobante para un cliente (no se guarda en la base) ---------- */
+const COBRO_DEF = {cliente: "", fecha: "", concepto: "Cena de fin de año", moneda: "US$", pMay: "350", cMay: "", pNin: "150", cNin: ""};
+const cobroEstado = () => { if (!ui.cobro) { let g = {}; try { g = JSON.parse(localStorage.getItem("tn_cobro_precios") || "{}"); } catch (_) {} ui.cobro = {...COBRO_DEF, ...g}; } return ui.cobro; };
+const cobroCalc = c => { const n = v => Math.max(0, numIn(v) || 0); const sMay = n(c.pMay) * n(c.cMay), sNin = n(c.pNin) * n(c.cNin); return {sMay, sNin, total: sMay + sNin, pers: n(c.cMay) + n(c.cNin)}; };
+const cobroM = (c, v) => (c.moneda === "US$" ? "US$ " : "$ ") + nf0.format(Math.round(v));
+function cobroRefresh() {
+  const c = cobroEstado(), k = cobroCalc(c);
+  if ($("#cb_sMay")) $("#cb_sMay").textContent = cobroM(c, k.sMay);
+  if ($("#cb_sNin")) $("#cb_sNin").textContent = cobroM(c, k.sNin);
+  if ($("#cb_total")) $("#cb_total").textContent = cobroM(c, k.total);
+  if ($("#cb_pers")) $("#cb_pers").textContent = k.pers ? k.pers + (k.pers === 1 ? " persona" : " personas") : "";
+  document.querySelectorAll(".cb_mon").forEach(e => e.textContent = c.moneda);
+}
+function vCobros() {
+  const c = cobroEstado(), k = cobroCalc(c);
+  const fila = (lbl, pK, cK) => `<label class="fl"><span>Cantidad de ${lbl}</span><input id="cb_${cK}" data-cb="${cK}" inputmode="numeric" value="${esc(c[cK])}" placeholder="0"></label>
+      <label class="fl"><span>Precio ${lbl} (<i class="cb_mon" style="font-style:normal">${c.moneda}</i>)</span><input id="cb_${pK}" data-cb="${pK}" inputmode="decimal" value="${esc(c[pK])}"></label>`;
+  return `<div class="card"><h3>Comprobante de cobro a un cliente</h3>
+    <p class="muted small">Para darle al cliente cuando ya pagó (por ejemplo, la cena de fin de año). Cargá la gente grande y los niños y el total se calcula solo. No se guarda en la base: solo arma el PDF con original y copia.</p>
+    <form class="f" id="fCobro">
+      <label class="fl">Cliente<input id="cb_cliente" data-cb="cliente" value="${esc(c.cliente)}" placeholder="Si lo dejás vacío, sale para completar a mano"></label>
+      <label class="fl">Fecha<input id="cb_fecha" data-cb="fecha" type="date" value="${esc(c.fecha)}"></label>
+      <label class="fl">Concepto<input id="cb_concepto" data-cb="concepto" value="${esc(c.concepto)}"></label>
+      <label class="fl">Moneda<select id="cb_moneda" data-cb="moneda"><option value="US$" ${c.moneda === "US$" ? "selected" : ""}>Dólares (US$)</option><option value="$" ${c.moneda === "$" ? "selected" : ""}>Pesos ($)</option></select></label>
+      ${fila("mayores", "pMay", "cMay")}
+      ${fila("niños", "pNin", "cNin")}
+      <div class="wide" style="display:flex;gap:8px 24px;flex-wrap:wrap;align-items:baseline;padding:8px 0;border-top:1px solid var(--line)">
+        <span class="muted">Mayores <b id="cb_sMay" style="color:var(--fg)">${cobroM(c, k.sMay)}</b></span>
+        <span class="muted">Niños <b id="cb_sNin" style="color:var(--fg)">${cobroM(c, k.sNin)}</b></span>
+        <span style="font-size:1.25em">Total <b id="cb_total">${cobroM(c, k.total)}</b></span><span id="cb_pers" class="muted small">${k.pers ? k.pers + (k.pers === 1 ? " persona" : " personas") : ""}</span></div>
+      <div class="btns wide"><button class="b primary" type="submit">Comprobante (PDF)</button><button class="b" type="button" data-act="cobroLimpiar">Empezar otro</button><span class="muted small">Los precios que pongas quedan cargados para la próxima vez en este dispositivo. El número del comprobante sale en blanco para completar a mano.</span></div>
+    </form></div>`;
+}
+function comprobanteCobro() {
+  const c = cobroEstado(), k = cobroCalc(c);
+  if (!k.total) { toast("Cargá la cantidad de gente para calcular el total"); $("#cb_cMay")?.focus(); return; }
+  const m = v => cobroM(c, v), n = v => Math.max(0, numIn(v) || 0);
+  const filas = [["Mayores", n(c.cMay), n(c.pMay), k.sMay], ["Niños", n(c.cNin), n(c.pNin), k.sNin]].filter(r => r[1]);
+  const concepto = (c.concepto || "").trim() || "Cena de fin de año", cliente = (c.cliente || "").trim();
+  comprobantePdf({
+    titulo: "Comprobante de pago", nro: "", monto: k.total, moneda: c.moneda, fecha: c.fecha || "",
+    recibimosDe: cliente || "______________________________________", porque: "en concepto de " + concepto.charAt(0).toLowerCase() + concepto.slice(1),
+    detalle: [["Concepto", concepto]],
+    cuerpo: (doc, x, y) => {
+      y += 6; doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.text("Detalle", x, y); y += 4.5;
+      const cols = [x, x + 70, x + 105, x + 140]; doc.setFontSize(8.5); doc.setFont("helvetica", "normal");
+      doc.text("Descripción", cols[0], y); doc.text("Cantidad", cols[1], y, {align: "right"}); doc.text("Precio unitario", cols[2], y, {align: "right"}); doc.text("Subtotal", cols[3], y, {align: "right"});
+      y += 1.5; doc.setDrawColor(0); doc.line(x, y, x + 140, y); y += 4.5;
+      filas.forEach(r => { doc.text(r[0], cols[0], y); doc.text(String(r[1]), cols[1], y, {align: "right"}); doc.text(m(r[2]), cols[2], y, {align: "right"}); doc.text(m(r[3]), cols[3], y, {align: "right"}); y += 4.5; });
+      doc.line(x, y - 2.5, x + 140, y - 2.5); y += 1; doc.setFont("helvetica", "bold");
+      doc.text("Total pagado", x, y); doc.text(k.pers + (k.pers === 1 ? " persona" : " personas"), cols[1], y, {align: "right"}); doc.text(m(k.total), cols[3], y, {align: "right"});
+    },
+    recibeLbl: "Cliente", recibe: cliente || "______________________________", firmaIzq: "Firma del cliente",
+    archivo: "comprobante_" + (archNom(concepto) || "cobro") + (cliente ? "_" + archNom(cliente) : "")
+  });
+}
+
 function vAjustes() {
   return `
   <div class="card"><h3>Cotización y plazo de las propinas</h3>
@@ -1385,6 +1442,7 @@ document.addEventListener("click", async ev => {
     case "verSem": ui.semana = id; render(); window.scrollTo(0, 0); break;
     case "reciboProp": descargarReciboProp(id); break;
     case "compPago": comprobantePago(id); break;
+    case "cobroLimpiar": { const c = cobroEstado(); ui.cobro = {...c, cliente: "", fecha: "", cMay: "", cNin: ""}; render(); break; }
     case "compAdel": comprobanteAdel(id); break;
     case "goProp": tab = "propinas"; ui.semana = id; ui.editing = {}; ui.resFicha = null; render(); $("#propPago")?.scrollIntoView({block: "start"}); break;
     case "propParte": { const r = reservas().find(x => x.k === id); if (!r) break; tab = tabFuente(r.fuente); ui.editing = {}; ui.resFicha = r.k; render(); $("#resCard")?.scrollIntoView({block: "start"}); break; }
@@ -1464,6 +1522,7 @@ document.addEventListener("click", async ev => {
 document.addEventListener("submit", async ev => {
   ev.preventDefault();
   const f = ev.target, d = formData(f);
+  if (f.id === "fCobro") { comprobanteCobro(); return; }
   if (f.id === "fMov") {
     const monto = numIn(d.monto); if (monto == null || monto <= 0) { toast("Poné un monto válido"); return; }
     if (d.categoria === "__nuevo") { d.categoria = (d.catNueva || "").trim(); if (!d.categoria) { toast("Poné el nombre de la categoría nueva"); return; } if (!catsAll().map(norm).includes(norm(d.categoria))) await marcarNuevo("Categoría", d.categoria, "Fondo de dueños"); }
@@ -1569,6 +1628,9 @@ document.addEventListener("submit", async ev => {
     try { await db.doc("config/general").set({cotizacion: cot, diasAcreditacion: dias || 15}); toast("Ajustes guardados"); } catch (e) { toast("No se pudo guardar"); }
   }
 });
+const cobroCampo = t => { if (!t.dataset || !t.dataset.cb) return; const c = cobroEstado(); c[t.dataset.cb] = t.value; if (["pMay", "pNin", "moneda"].includes(t.dataset.cb)) { try { localStorage.setItem("tn_cobro_precios", JSON.stringify({pMay: c.pMay, pNin: c.pNin, moneda: c.moneda})); } catch (_) {} } cobroRefresh(); };
+document.addEventListener("input", ev => cobroCampo(ev.target));
+document.addEventListener("change", ev => { if (ev.target.id === "cb_moneda") cobroCampo(ev.target); });
 document.addEventListener("input", ev => { const t = ev.target; if ((t.dataset && t.dataset.fp === "monto") || t.id === "pg_monto") { if ($("#fpSuma")) fpRefresh(); } });
 window.addEventListener("beforeunload", ev => { if (Object.keys(ui.propDraft).length) { ev.preventDefault(); ev.returnValue = ""; } });
 document.addEventListener("change", async ev => {
