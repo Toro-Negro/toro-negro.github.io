@@ -655,6 +655,7 @@ function vCaja() {
     ${rows.map(m => `<tr class="click" data-act="${m._k === "mov" ? "editMov" : "goAdel"}" data-id="${m.id}"><td>${fmtD(m.fecha)}${m.turno ? `<div class="muted small">${esc(m.turno)}</div>` : ""}</td><td>${esc(m.persona || "")}<div class="muted small">${esc([m.concepto, m.notas].filter(Boolean).join(" · "))}</div></td><td><span class="pill ${m.tipo === "Ingreso" ? "good" : "mute"}">${esc(m.categoria)}</span>${m._k === "mov" ? tagPago(m) + tagProp(m) : ""}${m.estado === "Pendiente de pago" ? ` <span class="pill warn">Pendiente de pago</span>` : ""}</td><td class="n ${m.tipo === "Ingreso" ? "pos" : ""}">${m.tipo === "Ingreso" ? "+" : "−"} ${money(m.monto, m.moneda)}${m.estado === "Pendiente de pago" ? `<div style="margin-top:4px"><button class="b small" data-act="pagarMov" data-id="${m.id}" ${roOnly(3)}>Marcar pagado</button></div>` : ""}</td></tr>`).join("")}
     </tbody></table></div>` : `<div class="empty">No hay movimientos en este período. Cargá el primero con el formulario de arriba.</div>`}
   </div>
+  ${cardAdelCaja("Fondo de dueños")}
   ${arqueoCard("Fondo de dueños", c.saldo, Math.round(c.usd * 100) / 100)}`;
 }
 
@@ -711,9 +712,53 @@ function vFuerte() {
     </form>
     ${rows.length ? `<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Fecha</th><th>Motivo</th><th class="n">Pesos</th><th class="n">Dólares</th></tr></thead><tbody>${rows.map(x => `<tr class="click" data-act="${x._adel ? "goAdel" : "editCF"}" data-id="${x.id}"><td>${fmtD(x.fecha)}</td><td>${esc(x.motivo)} <span class="pill ${x.tipo === "Salida" ? "bad" : "good"}">${esc(x.tipo)}</span>${x._adel ? "" : tagPago(x) + tagProp(x)}${cfPend(x) ? ' <span class="pill warn">Pendiente, reservada</span>' : ""}</td><td class="n">${x.pesos ? pesos(x.pesos) : "—"}</td><td class="n">${x.dolares ? usd(x.dolares) : "—"}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No hay retiros todavía.</div>`}
   </div>
+  ${cardAdelCaja("Retiros de caja")}
   ${arqueoCard("Retiros de caja", f.pesos, f.usd)}`;
 }
 
+/* desglose de adelantos por empleado (ficha, pestaña Adelantos y cajas) */
+const MESES_L = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+const mesLbl = m => m ? MESES_L[+m.slice(5, 7) - 1] + " " + m.slice(0, 4) : "Sin fecha";
+const adelEst = a => a.estado !== "Entregado" ? ["Pendiente de entrega", "warn"] : a.descontado ? ["Ya descontado" + (a.descontadoFecha ? " el " + fmtD(a.descontadoFecha).slice(0, 5) : ""), "mute"] : ["A descontar", "acc"];
+function adelTotales(lista) {
+  const t = {desc: 0, ya: 0, pend: 0, total: 0, fondo: 0, ret: 0, n: lista.length};
+  lista.forEach(a => { const m = a.monto || 0; if (a.estado !== "Entregado") { t.pend += m; return; } t.total += m; if (a.descontado) t.ya += m; else t.desc += m; if (deRetiros(a)) t.ret += m; else t.fondo += m; });
+  return t;
+}
+const adelGrupos = () => { const g = {}; S.adelantos.forEach(a => (g[adelKey(a)] ||= []).push(a)); return g; };
+function adelDesgloseHtml(lista) {
+  if (!lista.length) return `<div class="muted small">No tiene adelantos.</div>`;
+  const t = adelTotales(lista), box = "border:1px solid var(--line);border-radius:10px;padding:8px 10px";
+  const tile = (l, v, n, cls = "") => `<div class="tile" style="${box}"><div class="label">${l}</div><div class="num ${cls}" style="font-size:1.25em">${v}</div>${n ? `<div class="note">${n}</div>` : ""}</div>`;
+  const porMes = {}; lista.forEach(a => (porMes[(a.fecha || "").slice(0, 7)] ||= []).push(a));
+  const meses = Object.keys(porMes).sort().reverse();
+  return `<div class="grid" style="margin-bottom:10px">${tile("A descontar del próximo sueldo", pesos(t.desc), "", t.desc ? "neg" : "")}${tile("Ya descontado", pesos(t.ya))}${tile("Total entregado", pesos(t.total), `Fondo de dueños ${pesos(t.fondo)} · Retiros de caja ${pesos(t.ret)}`)}${t.pend ? tile("Pendiente de entrega", pesos(t.pend)) : ""}</div>
+  <div class="tbl-wrap"><table><thead><tr><th>Fecha</th><th class="n">Monto</th><th>Sale de</th><th>Estado</th><th>Nota</th><th></th></tr></thead><tbody>${meses.map(m => {
+    const l = sortBy(porMes[m], "fecha", -1), st = adelTotales(l);
+    return `<tr class="grupoPago"><td colspan="6"><strong>${esc(mesLbl(m))}</strong> <span class="muted small">· ${l.length} ${l.length === 1 ? "adelanto" : "adelantos"} · ${pesos(st.total + st.pend)}${st.desc ? " · a descontar " + pesos(st.desc) : ""}</span></td></tr>` +
+      l.map(a => { const [e, c] = adelEst(a); return `<tr class="click" data-act="goAdel" data-id="${a.id}"><td>${fmtD(a.fecha)}</td><td class="n">${pesos(a.monto)}</td><td class="small">${esc(a.origen || "Fondo de dueños")}</td><td><span class="pill ${c}">${esc(e)}</span></td><td class="muted small">${esc(a.notas || "")}</td><td class="n">${a.estado === "Entregado" ? `<button class="b small" type="button" data-act="compAdel" data-id="${a.id}">Comprobante</button>` : ""}</td></tr>`; }).join("");
+  }).join("")}</tbody></table></div>`;
+}
+function adelPorEmpleadoHtml(fuente) {
+  const g = adelGrupos(), fil = ui.adelCajaFil || "desc";
+  const filas = Object.entries(g).map(([k, l]) => {
+    const src = fuente ? l.filter(a => a.estado === "Entregado" && (fuente === "Retiros de caja") === deRetiros(a)) : l;
+    const t = adelTotales(src), base = adelTotales(l);
+    return {k, nombre: nombreAdel(l[0]), t, base, n: src.length};
+  }).filter(r => r.n && (!fuente || fil === "todos" || r.t.desc)).sort((a, b) => (b.t.desc - a.t.desc) || a.nombre.localeCompare(b.nombre));
+  if (!filas.length) return `<div class="empty">${fuente ? (fil === "todos" ? "No salió ningún adelanto de acá." : "Nadie tiene adelantos a descontar que hayan salido de acá.") : "No hay adelantos."}</div>`;
+  const head = fuente ? `<th>Empleado</th><th class="n">Adelantos</th><th class="n">A descontar</th><th class="n">Total salido de acá</th>` : `<th>Empleado</th><th class="n">A descontar</th><th class="n">Ya descontado</th><th class="n">Total</th><th class="n">Fondo / Retiros</th>`;
+  return `<div class="tbl-wrap"><table><thead><tr>${head}</tr></thead><tbody>${filas.map(r => `<tr class="click" data-act="verAdelPer" data-id="${esc(r.k)}"${!fuente && ui.adelPer === r.k ? ' style="background:var(--soft, rgba(0,0,0,.05))"' : ""}><td>${esc(r.nombre)}</td>${fuente
+    ? `<td class="n">${r.n}</td><td class="n">${r.t.desc ? pesos(r.t.desc) : "—"}</td><td class="n">${pesos(r.t.total)}</td>`
+    : `<td class="n">${r.t.desc ? pesos(r.t.desc) : "—"}</td><td class="n">${r.t.ya ? pesos(r.t.ya) : "—"}</td><td class="n">${pesos(r.t.total)}</td><td class="n small">${pesos(r.t.fondo)} / ${pesos(r.t.ret)}</td>`}</tr>`).join("")}</tbody></table></div>`;
+}
+function cardAdelCaja(fuente) {
+  if (!niv("adelantos")) return "";
+  const k = "adelCaja-" + fuente, ab = ui.abiertos.has(k), fil = ui.adelCajaFil || "desc";
+  return plegCard(k, "Adelantos que salieron de acá", false) + (ab ? `<p class="muted small" style="margin:6px 0 8px">Por empleado, lo que salió de ${esc(fuente)} en adelantos. Tocá una persona para ver el desglose completo de sus adelantos.</p>
+    <div class="btns" style="margin-bottom:8px"><button class="b small ${fil === "desc" ? "primary" : ""}" type="button" data-act="adelCajaFil" data-id="desc">A descontar</button><button class="b small ${fil === "todos" ? "primary" : ""}" type="button" data-act="adelCajaFil" data-id="todos">Todos</button></div>
+    ${adelPorEmpleadoHtml(fuente)}` : "") + `</div>`;
+}
 function vAdelantos() {
   const e = S.adelantos.find(a => a.id === ui.editing.adel) || {};
   const pend = sortBy(S.adelantos.filter(a => a.estado !== "Entregado"), "fecha");
@@ -740,6 +785,8 @@ function vAdelantos() {
     <div class="card tile"><div class="label">A descontar del próximo sueldo</div><div class="num">${pesos(sinDesc.reduce((s,a)=>s+(a.monto||0),0))}</div><div class="note">${Object.keys(porEmp).length} personas</div></div>
     <div class="card tile"><div class="label">Pendientes de entregar</div><div class="num">${pesos(pend.reduce((s,a)=>s+(a.monto||0),0))}</div><div class="note">${pend.map(a => esc(nombreAdel(a).split(" ")[0])).join(", ") || "Ninguno"}</div></div>
   </div>
+  ${(() => { const l = ui.adelPer && adelGrupos()[ui.adelPer]; return l ? `<div class="card" id="adelPerCard"><div class="toolbar"><h3 style="margin:0">Adelantos de ${esc(nombreAdel(l[0]))}</h3><div class="btns">${l[0].personaId && niv("personal") >= 1 ? `<button class="b small" type="button" data-act="fichaAdel" data-id="${esc(l[0].personaId)}">Ver ficha →</button>` : ""}<button class="b small" type="button" data-act="verAdelPer" data-id="">Cerrar</button></div></div><div style="margin-top:10px">${adelDesgloseHtml(l)}</div></div>` : ""; })()}
+  ${plegCard("adelPorEmp", "Por empleado", false)}${ui.abiertos.has("adelPorEmp") ? `<p class="muted small" style="margin:6px 0 8px">Todos los que tienen adelantos. Tocá una persona para ver su desglose por mes.</p>${adelPorEmpleadoHtml(null)}` : ""}</div>
   ${plegCard("adel", e.id ? "Editar adelanto" + (S.personal.some(p => p.id === e.personaId) && niv("personal") >= 1 ? `<button class="b small" type="button" data-act="fichaAdel" data-id="${e.personaId}" style="float:right;text-transform:none;letter-spacing:normal;font-weight:600">Ver ficha de ${esc(nombreAdel(e).split(" ")[0])} →</button>` : "") : "Nuevo adelanto", !!e.id || !!ui.adelPara)}
     <form class="f" id="fAdel">
       <label class="fl">Persona<select id="ad_emp" name="personaId" required><option value="">Elegí…</option>${(() => { const selId = e.id ? (e.personaId || S.personal.find(p => p.nombre === e.empleado)?.id) : ui.adelPara; return sortBy(S.personal, "nombre").filter(p => estadoPersona(p) !== "Baja" || p.id === selId).map(p => `<option value="${esc(p.id)}" ${p.id === selId ? "selected" : ""}>${esc(p.nombre)}</option>`).join(""); })()}</select></label>
@@ -1094,7 +1141,7 @@ function vPersonal() {
     ${bloque("Papeles del restorán", CARNES.map(([k, l]) => { const c = carneEst(p[k]); return fila(l, `<span class="pill ${c.cls}">${c.txt}</span>`); }))}
     ${p.notas ? bloque("Notas", [`<dd style="grid-column:1/-1">${esc(p.notas)}</dd>`]) : ""}
     </div>
-    ${p.id ? `<div class="wide" style="margin-top:14px"><h3 style="margin:0 0 4px">Adelantos</h3>${(() => { const ad = sortBy(adelDe(p), "fecha", -1); return ad.length ? `<div class="tbl-wrap"><table><tbody>${ad.map(a => `<tr class="click" data-act="goAdel" data-id="${a.id}"><td>${fmtD(a.fecha)}</td><td>${pesos(a.monto)}</td><td><span class="pill ${a.estado !== "Entregado" ? "warn" : a.descontado ? "mute" : "acc"}">${a.estado !== "Entregado" ? "Pendiente de entrega" : a.descontado ? "Ya descontado" : "A descontar"}</span></td><td class="muted small">${esc(a.notas || "")}</td></tr>`).join("")}</tbody></table></div>` : `<div class="muted small">No tiene adelantos.</div>`; })()}
+    ${p.id ? `<div class="wide" style="margin-top:14px"><h3 style="margin:0 0 8px">Adelantos</h3>${adelDesgloseHtml(adelDe(p))}
         <div class="btns" style="margin-top:6px;align-items:center">${niv("adelantos") >= 2 && estadoPersona(p) !== "Baja" ? `<button class="b small" type="button" data-act="darAdel" data-id="${p.id}">+ Dar adelanto</button>` : ""}<span class="small muted">A descontar: <strong>${pesos(adelPendDesc(p.nombre))}</strong>${priv("sueldos") && p.sueldoLiquido && !ui.ocultarSueldos ? ` · líquido menos adelantos: <strong>${pesos(p.sueldoLiquido - adelPendDesc(p.nombre))}</strong>` : ""}</span></div></div>` : ""}
     ${bajaForm(p)}</div>`; };
   const bp = puedeBps() ? bpsPend() : [];
@@ -1284,6 +1331,8 @@ document.addEventListener("click", async ev => {
     case "cancelCF": ui.editing.cf = null; render(); break;
     case "delCF": if (pagoDe(S.cajaFuerte.find(m => m.id === id))) { ui.borrarVinc = "cf:" + id; render(); break; } conf(async () => { await remove("cajaFuerte", id); ui.editing.cf = null; }); break;
     case "editAdel": ui.editing.adel = id; render(); window.scrollTo(0, 0); break;
+    case "verAdelPer": { const desdeOtra = tab !== "adelantos"; ui.adelPer = id && !(ui.adelPer === id && !desdeOtra) ? id : null; tab = "adelantos"; render(); if (ui.adelPer) { const c = $("#adelPerCard"); if (c) window.scrollTo(0, c.getBoundingClientRect().top + window.scrollY - 110); } break; }
+    case "adelCajaFil": ui.adelCajaFil = id; render(); break;
     case "cancelAdel": ui.editing.adel = null; render(); break;
     case "delAdel": conf(async () => { await remove("adelantos", id); ui.editing.adel = null; }); break;
     case "entregar": { let ok = true; for (const x of id.split(",")) ok = (await patch("adelantos", x, {estado: "Entregado", fecha: today()})) && ok; if (ok) toast(id.includes(",") ? "Marcados como entregados hoy" : "Marcado como entregado hoy"); break; }
