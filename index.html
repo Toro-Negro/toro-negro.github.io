@@ -1202,9 +1202,44 @@ function vTemas() {
     </form></div>
   <div class="card">
     <div class="toolbar"><h3 style="margin:0">Temas</h3>
-      <select id="temasEst" aria-label="Estado">${[["abiertos", "Abiertos"], ["resueltos", "Resueltos"], ["todos", "Todos"]].map(([k, l]) => `<option value="${k}" ${filtro === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div class="btns" style="margin:0"><select id="temasEst" aria-label="Estado">${[["abiertos", "Abiertos"], ["resueltos", "Resueltos"], ["todos", "Todos"]].map(([k, l]) => `<option value="${k}" ${filtro === k ? "selected" : ""}>${l}</option>`).join("")}</select><button class="b small" type="button" data-act="pdfTemas" ${list.length ? "" : "disabled"}>Descargar PDF</button></div></div>
     ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Tema</th><th>Responsable</th><th>Fecha límite</th><th>Estado</th><th></th></tr></thead><tbody>${list.map(t => `<tr class="click" data-act="editTema" data-id="${t.id}"><td>${esc(t.titulo)}${t.detalle ? `<div class="muted small" style="white-space:pre-line">${esc(t.detalle)}</div>` : ""}</td><td>${esc(t.responsable || "—")}</td><td>${limite(t)}</td><td><span class="pill ${t.estado === "Resuelto" ? "good" : "acc"}">${t.estado === "Resuelto" ? "Resuelto" + (t.resueltoFecha ? " " + fmtD(t.resueltoFecha).slice(0, 5) : "") : "Abierto"}</span></td><td class="n">${niv("temas") >= 3 ? `<button class="b small" type="button" data-act="${t.estado === "Resuelto" ? "reabrirTema" : "resolverTema"}" data-id="${t.id}">${t.estado === "Resuelto" ? "Reabrir" : "Marcar resuelto"}</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">${filtro === "abiertos" ? "No hay temas abiertos." : "No hay temas."}</div>`}
   </div>`;
+}
+
+/* lista de temas internos en PDF, según el estado elegido en el selector */
+async function descargarPdfTemas() {
+  const filtro = ui.temasEstado || "abiertos", hoy = today();
+  const lista = (S.temas || []).filter(t => filtro === "todos" || (filtro === "resueltos") === (t.estado === "Resuelto"))
+    .sort((a, b) => (a.estado === "Resuelto") - (b.estado === "Resuelto") || (a.fechaLimite || "9999").localeCompare(b.fechaLimite || "9999") || (a.creado || "").localeCompare(b.creado || ""));
+  if (!lista.length) { toast("No hay temas con ese estado"); return; }
+  toast("Armando el PDF…");
+  try {
+    await cargarScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js");
+    await cargarScript("https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js");
+  } catch (e) { toast("No se pudo cargar el generador de PDF. Probá de nuevo."); return; }
+  const {jsPDF} = window.jspdf, doc = new jsPDF({unit: "mm", format: "a4"}), W = doc.internal.pageSize.getWidth();
+  const logo = document.querySelector("img.logo")?.src;
+  if (logo) { try { doc.addImage(logo, "JPEG", 14, 10, 22, 22 * 0.6); } catch (e) {} }
+  const estTxt = {abiertos: "Abiertos", resueltos: "Resueltos", todos: "Todos (abiertos y resueltos)"}[filtro];
+  doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.text("Temas internos · " + estTxt, logo ? 40 : 14, 17);
+  const ahora = new Date(), hh = String(ahora.getHours()).padStart(2, "0") + ":" + String(ahora.getMinutes()).padStart(2, "0");
+  doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(110);
+  doc.text(`${lista.length} ${lista.length === 1 ? "tema" : "temas"} · Generado el ${fmtD(hoy)} a las ${hh} h${S.perfil?.nombre ? " por " + S.perfil.nombre : ""}`, logo ? 40 : 14, 23);
+  doc.setTextColor(0);
+  const limTxt = t => { if (!t.fechaLimite) return "Sin fecha"; if (t.estado === "Resuelto") return fmtD(t.fechaLimite); const d = Math.round((parseISO(t.fechaLimite) - parseISO(hoy)) / 864e5); return fmtD(t.fechaLimite) + (d < 0 ? "\nvencido" : d === 0 ? "\nhoy" : ""); };
+  const estTx = t => t.estado === "Resuelto" ? "Resuelto" + (t.resueltoFecha ? "\n" + fmtD(t.resueltoFecha) : "") : "Abierto";
+  doc.autoTable({
+    startY: 30, head: [["Tema", "Qué hay que resolver", "Responsable", "Fecha límite", "Estado"]],
+    body: lista.map(t => [t.titulo || "", t.detalle || "", t.responsable || "—", limTxt(t), estTx(t)]),
+    styles: {fontSize: 8.5, cellPadding: 1.8, overflow: "linebreak", valign: "top"},
+    columnStyles: {0: {cellWidth: 42, fontStyle: "bold"}, 1: {cellWidth: "auto"}, 2: {cellWidth: 28}, 3: {cellWidth: 22}, 4: {cellWidth: 20}},
+    headStyles: {fillColor: [40, 36, 32], textColor: 255, fontStyle: "bold"},
+    alternateRowStyles: {fillColor: [246, 244, 240]}, margin: {left: 14, right: 14},
+    didParseCell: d => { if (d.section === "body" && d.column.index === 3 && /vencido/.test(d.cell.raw)) d.cell.styles.textColor = [170, 30, 30]; },
+    didDrawPage: d => { doc.setFontSize(8); doc.setTextColor(140); doc.text("Toro Negro · Temas internos", 14, doc.internal.pageSize.getHeight() - 8); doc.text("Página " + doc.internal.getNumberOfPages(), W - 14, doc.internal.pageSize.getHeight() - 8, {align: "right"}); doc.setTextColor(0); }
+  });
+  doc.save(`temas_internos_${filtro}_${hoy}.pdf`);
 }
 
 function pagosEnFechas(desde, hasta) {
@@ -1358,6 +1393,7 @@ document.addEventListener("click", async ev => {
     case "editPer": ui.editing.per = id; ui.perEditar = false; ui.bajaAbierta = null; render(); window.scrollTo(0, 0); break;
     case "editTema": ui.editing = {tema: id}; render(); window.scrollTo(0, 0); break;
     case "cancelTema": ui.editing = {}; render(); break;
+    case "pdfTemas": descargarPdfTemas(); break;
     case "delTema": conf(async () => { await remove("temas", id); ui.editing = {}; }); break;
     case "resolverTema": ev.stopPropagation?.(); await patch("temas", id, {estado: "Resuelto", resueltoFecha: today()}); break;
     case "reabrirTema": ev.stopPropagation?.(); await patch("temas", id, {estado: "Abierto", resueltoFecha: null}); break;
