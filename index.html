@@ -765,7 +765,7 @@ function vAdelantos() {
   const sinDesc = sortBy(S.adelantos.filter(a => a.estado === "Entregado" && !a.descontado), "fecha", -1);
   const desc = sortBy(S.adelantos.filter(a => a.estado === "Entregado" && a.descontado), "fecha", -1);
   const porEmp = {}; sinDesc.forEach(a => porEmp[adelKey(a)] = (porEmp[adelKey(a)] || 0) + (a.monto || 0));
-  const row = (a, btn, sub) => `<tr${sub ? ' class="subPago" style="border-left:3px solid var(--line, #ccc)"' : ""}><td>${fmtD(a.fecha)}</td><td class="click" data-act="editAdel" data-id="${a.id}">${sub ? "" : esc(nombreAdel(a))}<div class="muted small">${esc(a.notas || "")}</div></td><td class="n">${pesos(a.monto)}</td><td class="n">${sub ? `<button class="b small" type="button" data-act="editAdel" data-id="${a.id}">Ver</button> ` : ""}${btn}</td></tr>`;
+  const row = (a, btn, sub) => `<tr${sub ? ' class="subPago" style="border-left:3px solid var(--line, #ccc)"' : ""}><td>${fmtD(a.fecha)}</td><td class="click" data-act="editAdel" data-id="${a.id}">${sub ? "" : esc(nombreAdel(a))}<div class="muted small">${esc(a.notas || "")}</div></td><td class="n">${pesos(a.monto)}</td><td class="n">${btn}</td></tr>`;
   const tbl = (list, btn, emptyTxt, sec) => {
     if (!list.length) return `<div class="empty">${emptyTxt}</div>`;
     const g = {}; list.forEach(a => (g[adelKey(a)] ||= []).push(a));
@@ -775,7 +775,7 @@ function vAdelantos() {
       if (grp.length < 2) { out.push(row(a, btn(a))); continue; }
       if (hechos.has(k)) continue; hechos.add(k);
       const gk = "adel|" + sec + "|" + k, abierto = ui.gruposAbiertos.has(gk);
-      out.push(`<tr class="click grupoPago" data-act="toggleGrupo" data-id="${esc(gk)}"><td>${fmtD(grp.map(x => x.fecha).sort().pop())}</td><td>${esc(nombreAdel(a))} <span class="muted small">· ${grp.length} adelantos ${abierto ? "▾" : "▸"}</span><div class="muted small">${esc(grp.map(x => fmtD(x.fecha).slice(0, 5) + " " + pesos(x.monto)).join(" · "))}</div></td><td class="n">${pesos(grp.reduce((t, x) => t + (x.monto || 0), 0))}${a.personaId && niv("personal") >= 1 ? `<div><button type="button" class="small" style="background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;cursor:pointer;font:inherit;font-size:.85em" data-act="fichaAdel" data-id="${esc(a.personaId)}">Ver ficha</button></div>` : ""}</td><td class="n">${btn({...a, id: grp.map(x => x.id).join(",")})}</td></tr>`);
+      out.push(`<tr class="click grupoPago" data-act="toggleGrupo" data-id="${esc(gk)}"><td>${fmtD(grp.map(x => x.fecha).sort().pop())}</td><td>${esc(nombreAdel(a))} <span class="muted small">· ${grp.length} adelantos ${abierto ? "▾" : "▸"}</span><div class="muted small">${esc(grp.map(x => fmtD(x.fecha).slice(0, 5) + " " + pesos(x.monto)).join(" · "))}</div></td><td class="n">${pesos(grp.reduce((t, x) => t + (x.monto || 0), 0))}</td><td class="n">${btn({...a, id: grp.map(x => x.id).join(",")})}</td></tr>`);
       if (abierto) grp.forEach(x => out.push(row(x, btn(x), true)));
     }
     return `<div class="tbl-wrap"><table><thead><tr><th>Fecha</th><th>Empleado</th><th class="n">Monto</th><th></th></tr></thead><tbody>${out.join("")}</tbody></table></div>`;
@@ -1330,7 +1330,7 @@ document.addEventListener("click", async ev => {
     case "editCF": ui.editing.cf = id; render(); break;
     case "cancelCF": ui.editing.cf = null; render(); break;
     case "delCF": if (pagoDe(S.cajaFuerte.find(m => m.id === id))) { ui.borrarVinc = "cf:" + id; render(); break; } conf(async () => { await remove("cajaFuerte", id); ui.editing.cf = null; }); break;
-    case "editAdel": ui.editing.adel = id; render(); { const f = $("#fAdel"); window.scrollTo(0, f ? f.getBoundingClientRect().top + window.scrollY - 150 : 0); } break;
+    case "editAdel": ui.editing.adel = id; render(); window.scrollTo(0, 0); break;
     case "verAdelPer": { const desdeOtra = tab !== "adelantos"; ui.adelPer = id && !(ui.adelPer === id && !desdeOtra) ? id : null; tab = "adelantos"; render(); if (ui.adelPer) { const c = $("#adelPerCard"); if (c) window.scrollTo(0, c.getBoundingClientRect().top + window.scrollY - 110); } break; }
     case "adelCajaFil": ui.adelCajaFil = id; render(); break;
     case "cancelAdel": ui.editing.adel = null; render(); break;
