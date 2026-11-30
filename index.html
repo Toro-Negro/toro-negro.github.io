@@ -876,7 +876,7 @@ async function comprobantePdf(c) {
       doc.setFont("helvetica", "bold"); doc.text(k + ":", x, y); doc.setFont("helvetica", "normal");
       const ls = doc.splitTextToSize(String(v), W - 36 - 38); ls.slice(0, 2).forEach((l, i) => doc.text(l, x + 40, y + i * 4.3)); y += Math.min(ls.length, 2) * 4.3 + 0.6;
     });
-    if (c.cuerpo) c.cuerpo(doc, x, y, y0, W);
+    if (c.cuerpo) c.cuerpo(doc, x, y, y0, W, copia !== "ORIGINAL");
     else if (c.tabla && c.tabla.filas.length) {
       y += 2; doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.text(c.tabla.titulo, x, y); y += 4.5;
       const cols = [x, x + 28, x + 110]; doc.setFontSize(8.5);
@@ -930,11 +930,11 @@ function comprobanteAdel(id) {
   const viejos = sinDesc.filter(x => (x.fecha || "") < mes + "-01");
   const tAnt = ant.reduce((s, x) => s + (x.monto || 0), 0), tViejos = viejos.reduce((s, x) => s + (x.monto || 0), 0);
   const tMes = tAnt + (a.descontado ? 0 : a.monto || 0);
-  const cuerpo = (doc, x, y, y0, W) => {
+  const cuerpo = (doc, x, y, y0, W, emp) => {
     // el adelanto de ahora, destacado
     const bw = W - 36; doc.setFillColor(242, 242, 242); doc.setDrawColor(170); doc.roundedRect(x, y, bw, a.notas ? 17 : 12.5, 2, 2, "FD");
     doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(90); doc.text("ADELANTO ACTUAL", x + 3, y + 4.5);
-    doc.setTextColor(0); doc.setFontSize(10.5); doc.text(fmtD(a.fecha), x + 3, y + 10); doc.setFont("helvetica", "normal"); doc.text("Sale de: " + (a.origen || "Fondo de dueños"), x + 30, y + 10);
+    doc.setTextColor(0); doc.setFontSize(10.5); doc.text(fmtD(a.fecha), x + 3, y + 10); if (emp) { doc.setFont("helvetica", "normal"); doc.text("Sale de: " + (a.origen || "Fondo de dueños"), x + 30, y + 10); }
     doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.text(pesos(a.monto), x + bw - 3, y + 10, {align: "right"});
     if (a.notas) { doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text(corto("Nota: " + a.notas, 110), x + 3, y + 14.8); }
     y += (a.notas ? 17 : 12.5) + 5;
@@ -943,11 +943,11 @@ function comprobanteAdel(id) {
     doc.setFontSize(7.5);
     if (!ant.length) { doc.setFont("helvetica", "normal"); doc.setTextColor(110); doc.text("No tiene otros adelantos este mes.", x, y); doc.setTextColor(0); y += 4; }
     else {
-      const R = x + bw - 3, cx = [x, x + 24, x + 62, R]; doc.setTextColor(90); ["Fecha", "Sale de", "Nota"].forEach((t, i) => doc.text(t, cx[i], y)); doc.text("Monto", cx[3], y, {align: "right"}); doc.setTextColor(0);
+      const R = x + bw - 3, cx = emp ? [x, x + 24, x + 62, R] : [x, null, x + 24, R]; doc.setTextColor(90); ["Fecha", "Sale de", "Nota"].forEach((t, i) => cx[i] != null && doc.text(t, cx[i], y)); doc.text("Monto", cx[3], y, {align: "right"}); doc.setTextColor(0);
       y += 1.2; doc.setDrawColor(200); doc.line(x, y, R, y); y += 3; doc.setFont("helvetica", "normal");
       const max = Math.max(1, Math.floor((y0 + 92 - (viejos.length ? 4.5 : 0) - y) / 3.4)), vis = ant.length > max ? ant.slice(ant.length - (max - 1)) : ant;
       if (ant.length > vis.length) { const r = ant.slice(0, ant.length - vis.length); doc.setTextColor(110); doc.text(`${r.length} adelantos anteriores (del ${fmtD(r[0].fecha).slice(0, 5)} al ${fmtD(r[r.length - 1].fecha).slice(0, 5)})`, cx[0], y); doc.text(pesos(r.reduce((s, z) => s + (z.monto || 0), 0)), cx[3], y, {align: "right"}); doc.setTextColor(0); y += 3.4; }
-      vis.forEach(r => { doc.text(fmtD(r.fecha), cx[0], y); doc.text(corto(r.origen || "Fondo de dueños", 22), cx[1], y); doc.text(corto(r.notas || "", 60), cx[2], y); doc.text(pesos(r.monto), cx[3], y, {align: "right"}); y += 3.4; });
+      vis.forEach(r => { doc.text(fmtD(r.fecha), cx[0], y); if (emp) doc.text(corto(r.origen || "Fondo de dueños", 22), cx[1], y); doc.text(corto(r.notas || "", 60), cx[2], y); doc.text(pesos(r.monto), cx[3], y, {align: "right"}); y += 3.4; });
       doc.line(x, y - 2.3, R, y - 2.3); doc.setFont("helvetica", "bold"); doc.text("Subtotal anteriores", x, y + 0.5); doc.text(pesos(tAnt), cx[3], y + 0.5, {align: "right"}); y += 4;
     }
     // total del mes
