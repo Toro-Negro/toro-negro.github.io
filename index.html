@@ -1335,7 +1335,7 @@ function vPagos() {
 }
 
 /* ---------- cobros: comprobante para un cliente (no se guarda en la base) ---------- */
-const COBRO_DEF = {cliente: "", fecha: "", concepto: "Cena de fin de año", moneda: "US$", pMay: "350", cMay: "", pNin: "150", cNin: "", conCel: false, cel: ""};
+const COBRO_DEF = {cliente: "", fecha: "", concepto: "Cena de fin de año", moneda: "US$", pMay: "350", cMay: "", pNin: "150", cNin: "", conCel: false, cel: "+598 99 938 698"};
 const cobroEstado = () => { if (!ui.cobro) { let g = {}; try { g = JSON.parse(localStorage.getItem("tn_cobro_precios") || "{}"); } catch (_) {} ui.cobro = {...COBRO_DEF, ...g}; } return ui.cobro; };
 const cobroCalc = c => { const n = v => Math.max(0, numIn(v) || 0); const sMay = n(c.pMay) * n(c.cMay), sNin = n(c.pNin) * n(c.cNin); return {sMay, sNin, total: sMay + sNin, pers: n(c.cMay) + n(c.cNin)}; };
 const cobroM = (c, v) => (c.moneda === "US$" ? "US$ " : "$ ") + nf0.format(Math.round(v));
