@@ -1354,7 +1354,7 @@ function vCobros() {
   return `<div class="card"><h3>Comprobante de cobro a un cliente</h3>
     <p class="muted small">Para darle al cliente cuando ya pagó (por ejemplo, la cena de fin de año). Cargá la gente grande y los niños y el total se calcula solo. No se guarda en la base: solo arma el PDF con original y copia.</p>
     <form class="f" id="fCobro">
-      <label class="fl">Cliente<input id="cb_cliente" data-cb="cliente" value="${esc(c.cliente)}" placeholder="Si lo dejás vacío, sale para completar a mano"></label>
+      <label class="fl" title="Si lo dejás vacío, sale para completar a mano">Cliente<input id="cb_cliente" title="Si lo dejás vacío, sale para completar a mano" data-cb="cliente" value="${esc(c.cliente)}" placeholder="Si lo dejás vacío, sale para completar a mano"></label>
       <label class="fl">Fecha<input id="cb_fecha" data-cb="fecha" type="date" value="${esc(c.fecha)}"></label>
       <label class="fl">Concepto<input id="cb_concepto" data-cb="concepto" value="${esc(c.concepto)}"></label>
       <label class="fl">Moneda<select id="cb_moneda" data-cb="moneda"><option value="US$" ${c.moneda === "US$" ? "selected" : ""}>Dólares (US$)</option><option value="$" ${c.moneda === "$" ? "selected" : ""}>Pesos ($)</option></select></label>
