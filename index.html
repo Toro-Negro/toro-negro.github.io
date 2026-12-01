@@ -142,7 +142,7 @@ let toastT;
 const toast = msg => { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2200); };
 
 /* ---------- estado ---------- */
-const COLS = ["personal","personalPrivado","movimientos","adelantos","cajaFuerte","arqueos","propinas","semanasPropina","propinasEfectivo","pagos","pendientesDrive","temas"];
+const COLS = ["personal","personalPrivado","movimientos","adelantos","cajaFuerte","arqueos","propinas","semanasPropina","propinasEfectivo","pagos","pendientesDrive","temas","cobros"];
 const S = {cfg: {cotizacion: 41, diasAcreditacion: 15}, ready: {}, canWrite: true};
 COLS.forEach(c => S[c] = []);
 let db = null, dl = true;
@@ -1334,7 +1334,7 @@ function vPagos() {
   </div>`;
 }
 
-/* ---------- cobros: comprobante para un cliente (no se guarda en la base) ---------- */
+/* ---------- cobros: comprobante para un cliente, con historial en la tabla cobros ---------- */
 const COBRO_DEF = {cliente: "", fecha: "", concepto: "Cena de fin de año", moneda: "US$", pMay: "350", cMay: "", pNin: "150", cNin: "", conCel: false, cel: "+598 99 938 698"};
 const cobroEstado = () => { if (!ui.cobro) { let g = {}; try { g = JSON.parse(localStorage.getItem("tn_cobro_precios") || "{}"); } catch (_) {} ui.cobro = {...COBRO_DEF, ...g}; } return ui.cobro; };
 const cobroCalc = c => { const n = v => Math.max(0, numIn(v) || 0); const sMay = n(c.pMay) * n(c.cMay), sNin = n(c.pNin) * n(c.cNin); return {sMay, sNin, total: sMay + sNin, pers: n(c.cMay) + n(c.cNin)}; };
@@ -1351,8 +1351,10 @@ function vCobros() {
   const c = cobroEstado(), k = cobroCalc(c);
   const fila = (lbl, pK, cK) => `<label class="fl"><span>Cantidad de ${lbl}</span><input id="cb_${cK}" data-cb="${cK}" inputmode="numeric" value="${esc(c[cK])}" placeholder="0"></label>
       <label class="fl"><span>Precio ${lbl} (<i class="cb_mon" style="font-style:normal">${c.moneda}</i>)</span><input id="cb_${pK}" data-cb="${pK}" inputmode="decimal" value="${esc(c[pK])}"></label>`;
-  return `<div class="card"><h3>Comprobante de cobro a un cliente</h3>
-    <p class="muted small">Para darle al cliente cuando ya pagó (por ejemplo, la cena de fin de año). Cargá la gente grande y los niños y el total se calcula solo. No se guarda en la base: solo arma el PDF con original y copia.</p>
+  const ab = c.id ? (S.cobros || []).find(x => x.id === c.id) : null;
+  return `<div class="card"><h3>${ab ? "Cobro guardado" : "Comprobante de cobro a un cliente"}</h3>
+    <p class="muted small">Para darle al cliente cuando ya pagó (por ejemplo, la cena de fin de año). Cargá la gente grande y los niños y el total se calcula solo. Al armar el PDF (original y copia) el cobro queda guardado en el historial de abajo.</p>
+    ${ab ? `<div class="banner">Estás editando el cobro de ${esc(ab.cliente || "cliente sin nombre")} del ${fmtD(ab.fecha || String(ab.creado || "").slice(0, 10))}. Si cambiás algo y volvés a armar el PDF, se actualiza este mismo. Para cargar uno nuevo tocá "Empezar otro".</div>` : ""}
     <form class="f" id="fCobro">
       <label class="fl" title="Si lo dejás vacío, sale para completar a mano">Cliente<input id="cb_cliente" title="Si lo dejás vacío, sale para completar a mano" data-cb="cliente" value="${esc(c.cliente)}" placeholder="Si lo dejás vacío, sale para completar a mano"></label>
       <label class="fl">Fecha<input id="cb_fecha" data-cb="fecha" type="date" value="${esc(c.fecha)}"></label>
@@ -1368,13 +1370,33 @@ function vCobros() {
         <label class="small" style="display:flex;gap:6px;align-items:center" title="Si lo tildás, el comprobante lleva el celular para reservas o dudas"><input type="checkbox" id="cb_conCel" data-cb="conCel" ${c.conCel ? "checked" : ""} style="width:auto"> Agregar celular para reservas o dudas</label>
         <input id="cb_cel" data-cb="cel" inputmode="tel" value="${esc(c.cel)}" placeholder="Ej.: 099 123 456" title="Celular que sale en el comprobante para reservas o dudas" style="max-width:220px"></div>
       <div class="btns wide"><button class="b primary" type="submit">Comprobante (PDF)</button><button class="b" type="button" data-act="cobroLimpiar">Empezar otro</button><span class="muted small">Los precios y el celular que pongas quedan cargados para la próxima vez en este dispositivo. El número del comprobante sale en blanco para completar a mano.</span></div>
-    </form></div>`;
+    </form></div>${vCobrosHist(c.id)}`;
 }
-function comprobanteCobro() {
+const cobroFecha = x => x.fecha || String(x.creado || "").slice(0, 10);
+function vCobrosHist(abierto) {
+  const l = [...(S.cobros || [])].sort((a, b) => cobroFecha(b).localeCompare(cobroFecha(a)) || String(b.creado || "").localeCompare(String(a.creado || "")));
+  const tot = {}; l.forEach(x => { tot[x.moneda] = (tot[x.moneda] || 0) + (Number(x.total) || 0); });
+  const pers = x => (Number(x.cMay) || 0) + (Number(x.cNin) || 0);
+  return `<div class="card"><h3>Historial de cobros</h3>
+    ${l.length ? `<p class="muted small">${l.length} ${l.length === 1 ? "cobro" : "cobros"} · Total ${Object.entries(tot).map(([mo, v]) => cobroM({moneda: mo}, v)).join(" + ")}. Tocá uno para abrirlo y editarlo.</p>
+    <div class="tbl-wrap"><table><thead><tr><th>Fecha</th><th>Cliente</th><th>Concepto</th><th class="n">Personas</th><th class="n">Total</th><th></th></tr></thead><tbody>${l.map(x => `<tr class="click" data-act="abrirCobro" data-id="${esc(x.id)}"${x.id === abierto ? ' style="background:var(--acc-bg, rgba(230,120,40,.12))"' : ""}><td>${fmtD(cobroFecha(x))}</td><td>${esc(x.cliente || "—")}${x.celular ? `<div class="muted small">Cel. ${esc(x.celular)}</div>` : ""}</td><td>${esc(x.concepto || "")}</td><td class="n">${pers(x)}<div class="muted small">${[x.cMay ? x.cMay + " may." : "", x.cNin ? x.cNin + " niñ." : ""].filter(Boolean).join(" · ")}</div></td><td class="n"><b>${cobroM(x, Number(x.total) || 0)}</b></td><td class="n" style="white-space:nowrap"><button class="b small" type="button" data-act="pdfCobro" data-id="${esc(x.id)}">PDF</button> ${niv("cobros") >= 3 ? `<button class="b small" type="button" data-act="delCobro" data-id="${esc(x.id)}">Borrar</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Todavía no hay cobros guardados. Cuando armes un comprobante, aparece acá.</div>`}
+  </div>`;
+}
+const cobroDeRegistro = x => ({id: x.id, cliente: x.cliente || "", fecha: x.fecha || "", concepto: x.concepto || "", moneda: x.moneda || "US$", pMay: x.pMay != null ? String(x.pMay) : "", cMay: x.cMay ? String(x.cMay) : "", pNin: x.pNin != null ? String(x.pNin) : "", cNin: x.cNin ? String(x.cNin) : "", conCel: !!x.celular, cel: x.celular || cobroEstado().cel || ""});
+async function comprobanteCobro() {
   const c = cobroEstado(), k = cobroCalc(c);
   if (!k.total) { toast("Cargá la cantidad de gente para calcular el total"); $("#cb_cMay")?.focus(); return; }
-  const cel = c.conCel ? (c.cel || "").trim() : "";
-  if (c.conCel && !cel) { toast("Escribí el celular para reservas o dudas, o destildá la casilla"); $("#cb_cel")?.focus(); return; }
+  if (c.conCel && !(c.cel || "").trim()) { toast("Escribí el celular para reservas o dudas, o destildá la casilla"); $("#cb_cel")?.focus(); return; }
+  const n = v => Math.max(0, numIn(v) || 0), viejo = c.id ? (S.cobros || []).find(x => x.id === c.id) : null;
+  if (niv("cobros") >= (viejo ? 3 : 2)) {
+    const id = viejo ? viejo.id : uid();
+    const rec = {cliente: (c.cliente || "").trim(), fecha: c.fecha || null, concepto: (c.concepto || "").trim() || "Cena de fin de año", moneda: c.moneda, pMay: n(c.pMay), cMay: n(c.cMay), pNin: n(c.pNin), cNin: n(c.cNin), total: k.total, celular: c.conCel ? c.cel.trim() : null, cargadoPor: viejo ? viejo.cargadoPor : (S.perfil?.nombre || ""), creado: viejo ? viejo.creado : new Date().toISOString()};
+    if (await save("cobros", id, rec)) { c.id = id; toast(viejo ? "Cobro actualizado" : "Cobro guardado en el historial"); render(); }
+  } else toast("No tenés permiso para guardar cobros: el PDF sale igual, pero no queda en el historial");
+  cobroPdf(c);
+}
+function cobroPdf(c) {
+  const k = cobroCalc(c), cel = c.conCel ? (c.cel || "").trim() : "";
   const m = v => cobroM(c, v), n = v => Math.max(0, numIn(v) || 0);
   const filas = [["Mayores", n(c.cMay), n(c.pMay), k.sMay], ["Niños", n(c.cNin), n(c.pNin), k.sNin]].filter(r => r[1]);
   const concepto = (c.concepto || "").trim() || "Cena de fin de año", cliente = (c.cliente || "").trim();
@@ -1459,7 +1481,10 @@ document.addEventListener("click", async ev => {
     case "verSem": ui.semana = id; render(); window.scrollTo(0, 0); break;
     case "reciboProp": descargarReciboProp(id); break;
     case "compPago": comprobantePago(id); break;
-    case "cobroLimpiar": { const c = cobroEstado(); ui.cobro = {...c, cliente: "", fecha: "", cMay: "", cNin: ""}; render(); break; }
+    case "cobroLimpiar": { let g = {}; try { g = JSON.parse(localStorage.getItem("tn_cobro_precios") || "{}"); } catch (_) {} ui.cobro = {...COBRO_DEF, ...g, concepto: cobroEstado().concepto, id: null}; render(); break; }
+    case "abrirCobro": { const x = (S.cobros || []).find(r => r.id === id); if (!x) break; ui.cobro = cobroDeRegistro(x); render(); window.scrollTo(0, 0); break; }
+    case "pdfCobro": { ev.stopPropagation?.(); const x = (S.cobros || []).find(r => r.id === id); if (x) cobroPdf(cobroDeRegistro(x)); break; }
+    case "delCobro": ev.stopPropagation?.(); conf(async () => { await remove("cobros", id); if (ui.cobro?.id === id) ui.cobro = {...ui.cobro, id: null}; render(); }); break;
     case "compAdel": comprobanteAdel(id); break;
     case "goProp": tab = "propinas"; ui.semana = id; ui.editing = {}; ui.resFicha = null; render(); $("#propPago")?.scrollIntoView({block: "start"}); break;
     case "propParte": { const r = reservas().find(x => x.k === id); if (!r) break; tab = tabFuente(r.fuente); ui.editing = {}; ui.resFicha = r.k; render(); $("#resCard")?.scrollIntoView({block: "start"}); break; }
