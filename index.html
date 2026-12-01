@@ -1335,7 +1335,7 @@ function vPagos() {
 }
 
 /* ---------- cobros: comprobante para un cliente (no se guarda en la base) ---------- */
-const COBRO_DEF = {cliente: "", fecha: "", concepto: "Cena de fin de año", moneda: "US$", pMay: "350", cMay: "", pNin: "150", cNin: ""};
+const COBRO_DEF = {cliente: "", fecha: "", concepto: "Cena de fin de año", moneda: "US$", pMay: "350", cMay: "", pNin: "150", cNin: "", conCel: false, cel: ""};
 const cobroEstado = () => { if (!ui.cobro) { let g = {}; try { g = JSON.parse(localStorage.getItem("tn_cobro_precios") || "{}"); } catch (_) {} ui.cobro = {...COBRO_DEF, ...g}; } return ui.cobro; };
 const cobroCalc = c => { const n = v => Math.max(0, numIn(v) || 0); const sMay = n(c.pMay) * n(c.cMay), sNin = n(c.pNin) * n(c.cNin); return {sMay, sNin, total: sMay + sNin, pers: n(c.cMay) + n(c.cNin)}; };
 const cobroM = (c, v) => (c.moneda === "US$" ? "US$ " : "$ ") + nf0.format(Math.round(v));
@@ -1364,12 +1364,17 @@ function vCobros() {
         <span class="muted">Mayores <b id="cb_sMay" style="color:var(--fg)">${cobroM(c, k.sMay)}</b></span>
         <span class="muted">Niños <b id="cb_sNin" style="color:var(--fg)">${cobroM(c, k.sNin)}</b></span>
         <span style="font-size:1.25em">Total <b id="cb_total">${cobroM(c, k.total)}</b></span><span id="cb_pers" class="muted small">${k.pers ? k.pers + (k.pers === 1 ? " persona" : " personas") : ""}</span></div>
-      <div class="btns wide"><button class="b primary" type="submit">Comprobante (PDF)</button><button class="b" type="button" data-act="cobroLimpiar">Empezar otro</button><span class="muted small">Los precios que pongas quedan cargados para la próxima vez en este dispositivo. El número del comprobante sale en blanco para completar a mano.</span></div>
+      <div class="wide" style="display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center">
+        <label class="small" style="display:flex;gap:6px;align-items:center" title="Si lo tildás, el comprobante lleva el celular para reservas o dudas"><input type="checkbox" id="cb_conCel" data-cb="conCel" ${c.conCel ? "checked" : ""} style="width:auto"> Agregar celular para reservas o dudas</label>
+        <input id="cb_cel" data-cb="cel" inputmode="tel" value="${esc(c.cel)}" placeholder="Ej.: 099 123 456" title="Celular que sale en el comprobante para reservas o dudas" style="max-width:220px"></div>
+      <div class="btns wide"><button class="b primary" type="submit">Comprobante (PDF)</button><button class="b" type="button" data-act="cobroLimpiar">Empezar otro</button><span class="muted small">Los precios y el celular que pongas quedan cargados para la próxima vez en este dispositivo. El número del comprobante sale en blanco para completar a mano.</span></div>
     </form></div>`;
 }
 function comprobanteCobro() {
   const c = cobroEstado(), k = cobroCalc(c);
   if (!k.total) { toast("Cargá la cantidad de gente para calcular el total"); $("#cb_cMay")?.focus(); return; }
+  const cel = c.conCel ? (c.cel || "").trim() : "";
+  if (c.conCel && !cel) { toast("Escribí el celular para reservas o dudas, o destildá la casilla"); $("#cb_cel")?.focus(); return; }
   const m = v => cobroM(c, v), n = v => Math.max(0, numIn(v) || 0);
   const filas = [["Mayores", n(c.cMay), n(c.pMay), k.sMay], ["Niños", n(c.cNin), n(c.pNin), k.sNin]].filter(r => r[1]);
   const concepto = (c.concepto || "").trim() || "Cena de fin de año", cliente = (c.cliente || "").trim();
@@ -1385,6 +1390,7 @@ function comprobanteCobro() {
       filas.forEach(r => { doc.text(r[0], cols[0], y); doc.text(String(r[1]), cols[1], y, {align: "right"}); doc.text(m(r[2]), cols[2], y, {align: "right"}); doc.text(m(r[3]), cols[3], y, {align: "right"}); y += 4.5; });
       doc.line(x, y - 2.5, x + 140, y - 2.5); y += 1; doc.setFont("helvetica", "bold");
       doc.text("Total pagado", x, y); doc.text(k.pers + (k.pers === 1 ? " persona" : " personas"), cols[1], y, {align: "right"}); doc.text(m(k.total), cols[3], y, {align: "right"});
+      if (cel) { y += 8; doc.setFontSize(9.5); doc.setFont("helvetica", "bold"); doc.text("Reservas o dudas:", x, y); doc.setFont("helvetica", "normal"); doc.text(cel, x + 32, y); }
     },
     recibeLbl: "Cliente", recibe: cliente || "______________________________", firmaIzq: "Firma del cliente",
     archivo: "comprobante_" + (archNom(concepto) || "cobro") + (cliente ? "_" + archNom(cliente) : "")
@@ -1639,7 +1645,7 @@ document.addEventListener("submit", async ev => {
     try { await db.doc("config/general").set({cotizacion: cot, diasAcreditacion: dias || 15}); toast("Ajustes guardados"); } catch (e) { toast("No se pudo guardar"); }
   }
 });
-const cobroCampo = t => { if (!t.dataset || !t.dataset.cb) return; const c = cobroEstado(); c[t.dataset.cb] = t.value; if (["pMay", "pNin", "moneda"].includes(t.dataset.cb)) { try { localStorage.setItem("tn_cobro_precios", JSON.stringify({pMay: c.pMay, pNin: c.pNin, moneda: c.moneda})); } catch (_) {} } cobroRefresh(); };
+const cobroCampo = t => { if (!t.dataset || !t.dataset.cb) return; const c = cobroEstado(); c[t.dataset.cb] = t.type === "checkbox" ? t.checked : t.value; if (["pMay", "pNin", "moneda", "conCel", "cel"].includes(t.dataset.cb)) { try { localStorage.setItem("tn_cobro_precios", JSON.stringify({pMay: c.pMay, pNin: c.pNin, moneda: c.moneda, conCel: c.conCel, cel: c.cel})); } catch (_) {} } cobroRefresh(); };
 document.addEventListener("input", ev => cobroCampo(ev.target));
 document.addEventListener("change", ev => { if (ev.target.id === "cb_moneda") cobroCampo(ev.target); });
 document.addEventListener("input", ev => { const t = ev.target; if ((t.dataset && t.dataset.fp === "monto") || t.id === "pg_monto") { if ($("#fpSuma")) fpRefresh(); } });
