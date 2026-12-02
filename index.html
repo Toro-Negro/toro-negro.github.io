@@ -531,13 +531,12 @@ const empleadosOpts = (sel, soloActivos = true) => sortBy(S.personal, "nombre").
 const opts = (list, sel) => list.map(o => `<option ${o === sel ? "selected" : ""}>${esc(o)}</option>`).join("");
 const CATS = ["Aporte de socio","Venta","Jornal","Sueldo","Propina","Proveedor","Compra","Ajuste","Otro"];
 const NIV = {no: 0, ver: 1, cargar: 2, editar: 3};
-const SECS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retiros de caja"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["pagos","Pagos y vencimientos"],["cobros","Cobros"],["temas","Temas internos"]];
+const SECS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retiros de caja"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["cobros","Cobros"],["temas","Temas internos"]];
 const PRIV = [["sueldos","Sueldos"],["documentos","Documento, teléfono y nacimiento"],["cuentas","Cuenta bancaria"],["contacto","Email, domicilio y contacto de emergencia"]];
 function nivelDe(perfil, sec) {
   if (!perfil) return 0;
   if (perfil.rol === "admin") return 3;
   if (sec === "ajustes" || sec === "usuarios") return 0;
-  if (sec === "bajas") return privDe(perfil, "sueldos") ? nivelDe(perfil, "personal") : 0;
   const secs = perfil.permisos?.secciones;
   if (secs && typeof secs === "object") return NIV[secs[sec]] ?? 0;
   return perfil.rol === "carga" ? 3 : perfil.rol === "lectura" ? 1 : 0;
