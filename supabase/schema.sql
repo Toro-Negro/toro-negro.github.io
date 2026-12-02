@@ -403,3 +403,6 @@ create policy p_ins on public."propinasEfectivo" for insert to authenticated wit
 create policy p_upd on public."propinasEfectivo" for update to authenticated using (public.nivel('propinas') >= 3) with check (public.nivel('propinas') >= 3);
 create policy p_del on public."propinasEfectivo" for delete to authenticated using (public.nivel('propinas') >= 3);
 do $$ begin alter publication supabase_realtime add table public."propinasEfectivo"; exception when duplicate_object then null; end $$;
+
+-- Fecha de alta en BPS (02/12/2026): la que figura en el registro de BPS, aparte de la fecha de ingreso
+alter table public.personal add column if not exists "fechaAltaBps" date;
