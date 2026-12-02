@@ -154,14 +154,14 @@ let toastT;
 const toast = msg => { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2200); };
 
 /* ---------- estado ---------- */
-const COLS = ["personal","personalPrivado","movimientos","adelantos","cajaFuerte","arqueos","propinas","semanasPropina","propinasEfectivo","pagos","pendientesDrive","temas","cobros"];
+const COLS = ["personal","personalPrivado","movimientos","adelantos","cajaFuerte","arqueos","propinas","semanasPropina","propinasEfectivo","pagos","pendientesDrive","temas","cobros","liquidaciones"];
 const S = {cfg: {cotizacion: 41, diasAcreditacion: 15}, ready: {}, canWrite: true};
 COLS.forEach(c => S[c] = []);
 let db = null, dl = true;
 let tab = "resumen";
-const ui = {editing: {}, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: ""};
+const ui = {editing: {}, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null};
 
-const TABS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retiros de caja"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["pagos","Pagos y vencimientos"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
+const TABS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retiros de caja"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
 
 /* ---------- cálculos ---------- */
 const enPesos = (monto, moneda, cot) => moneda === "US$" ? (monto || 0) * (cot || S.cfg.cotizacion) : (monto || 0);
@@ -521,7 +521,7 @@ function renderTabs() {
 }
 function render() {
   renderTabs();
-  const views = {resumen: vResumen, caja: vCaja, fuerte: vFuerte, adelantos: vAdelantos, propinas: vPropinas, personal: vPersonal, pagos: vPagos, cobros: vCobros, temas: vTemas, ajustes: vAjustes, usuarios: vUsuarios};
+  const views = {resumen: vResumen, caja: vCaja, fuerte: vFuerte, adelantos: vAdelantos, propinas: vPropinas, personal: vPersonal, bajas: vBajas, pagos: vPagos, cobros: vCobros, temas: vTemas, ajustes: vAjustes, usuarios: vUsuarios};
   if (!S.perfil) return;
   const active = document.activeElement; const keepId = active && active.id;
   $("#main").innerHTML = views[tab]();
@@ -537,6 +537,7 @@ function nivelDe(perfil, sec) {
   if (!perfil) return 0;
   if (perfil.rol === "admin") return 3;
   if (sec === "ajustes" || sec === "usuarios") return 0;
+  if (sec === "bajas") return privDe(perfil, "sueldos") ? nivelDe(perfil, "personal") : 0;
   const secs = perfil.permisos?.secciones;
   if (secs && typeof secs === "object") return NIV[secs[sec]] ?? 0;
   return perfil.rol === "carga" ? 3 : perfil.rol === "lectura" ? 1 : 0;
@@ -1126,6 +1127,103 @@ function vPropinas() {
   </div>`;
 }
 
+/* ---------- Bajas y liquidaciones ---------- */
+const LIQ_ORIGEN = ["Retiros de caja", "Fondo de dueños", "Transferencia del banco", "Otra"];
+const liqDe = p => (S.liquidaciones || []).find(l => l.id === p.id) || {};
+const liqPagada = p => liqDe(p).estado === "Pagada";
+const bajasTodas = () => sortBy(S.personal.filter(p => p.baja), "baja", -1);
+function bajasLista() { const f = ui.bajasFil; return bajasTodas().filter(p => f === "todas" || (f === "pagadas") === liqPagada(p)); }
+const liqPill = p => { const l = liqDe(p); return l.estado === "Pagada" ? `<span class="pill good">Liquidación pagada</span>` : `<span class="pill warn">Liquidación pendiente</span>`; };
+const liqResumen = l => l.estado === "Pagada" ? [l.fechaPago ? "el " + fmtD(l.fechaPago) : "", l.monto ? pesos(l.monto) : "", l.origen ? "de " + l.origen : ""].filter(Boolean).join(" · ") : "";
+function vBajas() {
+  const todas = bajasTodas(), pend = todas.filter(p => !liqPagada(p)), pag = todas.filter(liqPagada);
+  const totPag = pag.reduce((t, p) => t + (Number(liqDe(p).monto) || 0), 0);
+  const lista = bajasLista(), sel = S.personal.find(p => p.id === ui.bajaSel && p.baja);
+  const cta = p => priv("cuentas") ? (p.cuenta || p.banco ? esc([p.banco, p.cuenta].filter(Boolean).join(" · ")) : `<span class="muted small">Sin cuenta cargada</span>`) : "";
+  const fil = [["pendientes", "Pendientes", pend.length], ["pagadas", "Pagadas", pag.length], ["todas", "Todas", todas.length]];
+  return `
+  <div class="grid">
+    <div class="card tile"><div class="label">Bajas</div><div class="num">${todas.length}</div><div class="note">Todas las personas dadas de baja</div></div>
+    <div class="card tile"><div class="label">Liquidaciones pendientes</div><div class="num ${pend.length ? "neg" : ""}">${pend.length}</div><div class="note">${pend.length ? "Falta pagarlas o marcarlas" : "Todas al día"}</div></div>
+    <div class="card tile"><div class="label">Liquidaciones pagadas</div><div class="num">${pag.length}</div><div class="note">${totPag ? "Total pagado " + pesos(totPag) : "Ninguna con monto cargado"}</div></div>
+  </div>
+  ${sel ? fichaBaja(sel) : ""}
+  <div class="card">
+    <div class="toolbar"><h3 style="margin:0">Bajas y liquidaciones</h3>
+      <div class="btns">${fil.map(([k, l, n]) => `<button class="b small ${ui.bajasFil === k ? "primary" : ""}" type="button" data-act="bajasFil" data-id="${k}">${l} (${n})</button>`).join("")}<button class="b small" type="button" data-act="pdfBajas">Descargar PDF</button></div></div>
+    <p class="muted small" style="margin:6px 0 0">Tocá una persona para ver sus datos y marcar la liquidación. Si la pagás desde Retiros de caja o el Fondo de dueños, se descuenta de ese saldo al marcarla pagada; si es por el banco, no toca la caja.</p>
+    ${lista.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Persona</th><th>Último día</th>${priv("cuentas") ? "<th>Banco y cuenta</th>" : ""}<th>Liquidación</th></tr></thead><tbody>${lista.map(p => { const l = liqDe(p); return `<tr class="click" data-act="verBaja" data-id="${esc(p.id)}"${ui.bajaSel === p.id ? ' style="background:var(--soft, rgba(0,0,0,.05))"' : ""}><td>${esc(p.nombre)}<div class="muted small">${esc([p.sector === "Sala" ? "Salón" : p.sector, p.cargo].filter(Boolean).join(" · "))}</div></td><td>${fmtD(p.baja)}${p.bajaMotivo ? `<div class="muted small">${esc(p.bajaMotivo)}</div>` : ""}</td>${priv("cuentas") ? `<td>${cta(p)}</td>` : ""}<td>${liqPill(p)}${liqResumen(l) ? `<div class="muted small">${esc(liqResumen(l))}</div>` : ""}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">${ui.bajasFil === "pendientes" ? "No hay liquidaciones pendientes." : ui.bajasFil === "pagadas" ? "Todavía no hay liquidaciones pagadas." : "No hay bajas."}</div>`}
+  </div>`;
+}
+function fichaBaja(p) {
+  const l = liqDe(p), ed = niv("bajas") >= 2, pagada = l.estado === "Pagada";
+  const fila = (k, v) => v ? `<dt>${k}</dt><dd>${v}</dd>` : "";
+  const ped = x => x ? esc(x) : "";
+  const mov = l.movId ? (l.movCol === "cajaFuerte" ? S.cajaFuerte : S.movimientos).find(m => m.id === l.movId) : null;
+  return `<div class="card ficha" id="bajaFicha">
+    <div class="toolbar"><div><h2 style="margin:0">${esc(p.nombre)}</h2><div class="muted small" style="margin-top:2px">${esc([p.sector === "Sala" ? "Salón" : p.sector, p.cargo].filter(Boolean).join(" · "))} ${liqPill(p)}</div></div>
+      <div class="btns">${niv("personal") >= 1 ? `<button class="b" type="button" data-act="fichaAdel" data-id="${esc(p.id)}">Ver ficha completa</button>` : ""}<button class="b" type="button" data-act="verBaja" data-id="">Cerrar</button></div></div>
+    <div class="bloques">
+      <section class="bloque"><h3>Trabajo</h3><dl>${fila("Ingreso", p.alta ? fmtD(p.alta) + ` <span class="muted small">(${antigTxt(p.alta, p.baja)})</span>` : "")}${fila("Alta BPS", p.fechaAltaBps ? fmtD(p.fechaAltaBps) : "")}${fila("Último día", fmtD(p.baja))}${fila("Motivo", ped(p.bajaMotivo))}${fila("Baja en BPS", p.bajaBps ? "Procesada el " + fmtD(p.bajaBps) : `<span class="pill warn">Pendiente</span>`)}</dl></section>
+      ${priv("documentos") ? `<section class="bloque"><h3>Datos personales</h3><dl>${fila("Cédula", ped(p.documento)) + fila("Teléfono", ped(p.telefono)) || ""}</dl>${p.documento || p.telefono ? "" : `<p class="muted small" style="margin:0">Sin datos cargados.</p>`}</section>` : ""}
+      ${priv("sueldos") ? `<section class="bloque"><h3>Sueldo</h3><dl>${fila("Líquido", p.sueldoLiquido ? pesos(p.sueldoLiquido) : p.laudo ? "Laudo" : "")}${fila("Nominal", p.sueldoNominal ? pesos(p.sueldoNominal) : "")}${fila("Adelantos a descontar", adelPendDesc(p.nombre) ? pesos(adelPendDesc(p.nombre)) : "")}</dl></section>` : ""}
+    </div>
+    <form class="f" id="fLiq" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
+      <div class="wide"><h3 style="margin:0">Liquidación</h3></div>
+      ${priv("cuentas") ? `<label class="fl">Banco<input name="banco" value="${esc(p.banco || "")}" placeholder="Ej.: BROU, Itaú" ${ed && niv("personal") >= 3 ? "" : "readonly"}></label>
+      <label class="fl">Número de cuenta<input name="cuenta" value="${esc(p.cuenta || "")}" ${ed && niv("personal") >= 3 ? "" : "readonly"}></label>` : ""}
+      <label class="fl">Estado<select name="estado" id="lq_est">${["Pendiente", "Pagada"].map(x => `<option ${x === (l.estado || "Pendiente") ? "selected" : ""}>${x}</option>`).join("")}</select></label>
+      <label class="fl">Fecha de pago<input name="fechaPago" type="date" value="${esc(l.fechaPago || "")}"></label>
+      <label class="fl">Monto ($)<input name="monto" inputmode="decimal" value="${l.monto != null ? esc(String(l.monto)) : ""}"></label>
+      <label class="fl">De dónde salió la plata<select name="origen"><option value="">Elegí…</option>${opts(LIQ_ORIGEN, l.origen || "")}</select></label>
+      <label class="fl wide">Notas<textarea name="notas" rows="3" placeholder="Ej.: transferencia del 05/12 desde la cuenta de Fernando, recibo firmado">${esc(l.notas || "")}</textarea></label>
+      <div class="btns wide"><button class="b primary" type="submit" ${ed ? "" : "disabled"}>Guardar</button><span class="muted small">${mov ? `Ya se descontó ${pesos(l.monto)} de ${esc(l.origen)} (${fmtD(mov.fecha)}). Si cambiás el monto, el origen o la volvés a pendiente, se corrige solo.` : "Al guardarla como pagada desde Retiros de caja o el Fondo de dueños, se descuenta de ese saldo. Si es por el banco, no toca la caja."}</span></div>
+    </form>
+  </div>`;
+}
+async function guardarLiq(p, d) {
+  const old = liqDe(p), monto = numIn(d.monto);
+  const estado = d.estado === "Pagada" ? "Pagada" : "Pendiente";
+  if (estado === "Pagada" && !d.origen) { toast("Elegí de dónde salió la plata"); return false; }
+  const fechaPago = d.fechaPago || (estado === "Pagada" ? today() : null);
+  const col = estado === "Pagada" && monto > 0 ? {"Retiros de caja": "cajaFuerte", "Fondo de dueños": "movimientos"}[d.origen] : null;
+  if (estado === "Pagada" && FUENTES.includes(d.origen) && !(monto > 0)) { toast("Poné el monto para descontarlo de " + d.origen); return false; }
+  let movId = old.movId || null, movCol = old.movCol || null;
+  if (movId && movCol !== col) { try { await db.collection(movCol).doc(movId).delete(); } catch (e) { toast("No se pudo corregir el descuento anterior, probá de nuevo"); return false; } movId = null; movCol = null; }
+  if (col) {
+    movId = movId || uid(); movCol = col;
+    const mot = "Liquidación de " + p.nombre;
+    const ok = col === "cajaFuerte"
+      ? await save("cajaFuerte", movId, {fecha: fechaPago, tipo: "Salida", pesos: monto, dolares: null, cotizacion: null, motivo: mot, estado: null})
+      : await save("movimientos", movId, {fecha: fechaPago, turno: new Date().getHours() < 17 ? "Día" : "Noche", tipo: "Egreso", categoria: "Sueldo", concepto: "Liquidación de baja", persona: p.nombre, monto, moneda: "$", cotizacion: null, formaPago: "Efectivo", estado: "Pagado", notas: "Liquidación desde la pestaña Bajas", cargadoPor: S.perfil?.nombre || ""});
+    if (!ok) return false;
+  }
+  const rec = {estado, fechaPago, monto, origen: d.origen || null, notas: (d.notas || "").trim(), movId, movCol, cargadoPor: S.perfil?.nombre || ""};
+  if (!(await save("liquidaciones", p.id, rec))) return false;
+  if (niv("personal") >= 3 && priv("cuentas") && ("banco" in d || "cuenta" in d)) await guardarPriv(p.id, {banco: d.banco, cuenta: d.cuenta}, p);
+  return col ? "descontada" : true;
+}
+async function descargarPdfBajas() {
+  const lista = bajasLista(); if (!lista.length) { toast("No hay bajas con ese filtro"); return; }
+  toast("Armando el PDF…");
+  try {
+    await cargarScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js");
+    await cargarScript("https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js");
+  } catch (e) { toast("No se pudo cargar el generador de PDF. Probá de nuevo."); return; }
+  const {jsPDF} = window.jspdf; const doc = new jsPDF({orientation: "landscape", unit: "mm", format: "a4"});
+  const W = doc.internal.pageSize.getWidth(), logo = document.querySelector("img.logo")?.src;
+  if (logo) { try { doc.addImage(logo, "JPEG", 14, 10, 22, 22 * 0.6); } catch (e) {} }
+  doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.text("Bajas y liquidaciones", logo ? 40 : 14, 17);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(110);
+  doc.text(`${{pendientes: "Pendientes", pagadas: "Pagadas", todas: "Todas"}[ui.bajasFil]} · ${lista.length} ${lista.length === 1 ? "persona" : "personas"} · ${fmtD(today())}`, logo ? 40 : 14, 23); doc.setTextColor(0);
+  const head = ["Persona", "Último día", "Motivo", ...(priv("cuentas") ? ["Banco y cuenta"] : []), "Liquidación", "Fecha de pago", "Monto", "Origen", "Notas"];
+  doc.autoTable({startY: 30, head: [head], body: lista.map(p => { const l = liqDe(p); return [p.nombre, fmtD(p.baja), p.bajaMotivo || "", ...(priv("cuentas") ? [[p.banco, p.cuenta].filter(Boolean).join(" · ")] : []), l.estado === "Pagada" ? "Pagada" : "Pendiente", l.fechaPago ? fmtD(l.fechaPago) : "", l.monto ? pesos(l.monto) : "", l.origen || "", l.notas || ""]; }),
+    styles: {fontSize: 8.5, cellPadding: 1.6, overflow: "linebreak"}, headStyles: {fillColor: [40, 36, 32], textColor: 255, fontStyle: "bold"},
+    alternateRowStyles: {fillColor: [246, 244, 240]}, margin: {left: 14, right: 14},
+    didDrawPage: () => { doc.setFontSize(8); doc.setTextColor(140); doc.text("Toro Negro · Caja y personal", 14, doc.internal.pageSize.getHeight() - 8); doc.text("Página " + doc.internal.getNumberOfPages(), W - 14, doc.internal.pageSize.getHeight() - 8, {align: "right"}); doc.setTextColor(0); }});
+  doc.save(`bajas_liquidaciones_${ui.bajasFil}_${today()}.pdf`);
+}
+
 function vPersonal() {
   const e = S.personal.find(p => p.id === ui.editing.per);
   const q = ui.personalQ.toLowerCase();
@@ -1578,7 +1676,7 @@ function vAjustes() {
 /* ---------- eventos ---------- */
 document.addEventListener("click", async ev => {
   const tb = ev.target.closest("[data-tab]");
-  if (tb) { if (Object.keys(ui.notaDraft).length) guardarNotas(); tab = tb.dataset.tab; ui.editing = {}; ui.pdfPreg = false; ui.notaEdit = null; render(); window.scrollTo(0, 0); return; }
+  if (tb) { if (Object.keys(ui.notaDraft).length) guardarNotas(); tab = tb.dataset.tab; ui.editing = {}; ui.bajaSel = null; ui.pdfPreg = false; ui.notaEdit = null; render(); window.scrollTo(0, 0); return; }
   const el = ev.target.closest("[data-act]"); if (!el) return;
   const id = el.dataset.id, act = el.dataset.act;
   const conf = async (fn) => { if (el.dataset.confirm) { await fn(); } else { el.dataset.confirm = "1"; el.textContent = "¿Seguro? Tocá de nuevo"; setTimeout(() => { if (el.isConnected) { delete el.dataset.confirm; el.textContent = "Borrar"; } }, 3000); } };
@@ -1657,6 +1755,9 @@ document.addEventListener("click", async ev => {
     case "abrirBaja": ui.bajaAbierta = ui.editing.per; render(); $("#bj_mot")?.focus(); break;
     case "cerrarBaja": ui.bajaAbierta = null; render(); break;
     case "bpsOk": marcarBps(id, el.dataset.tipo); break;
+    case "bajasFil": ui.bajasFil = id; render(); break;
+    case "verBaja": ui.bajaSel = id && ui.bajaSel !== id ? id : null; render(); if (ui.bajaSel) $("#bajaFicha")?.scrollIntoView({block: "start"}); break;
+    case "pdfBajas": descargarPdfBajas(); break;
     case "bpsUndo": marcarBps(id, el.dataset.tipo, true); break;
     case "bpsVer": ui.bpsVer = !ui.bpsVer; render(); break;
     case "delPer": conf(async () => { await remove("personal", id); ui.editing.per = null; }); break;
@@ -1769,6 +1870,10 @@ document.addEventListener("submit", async ev => {
     const rec = {empleado: per.nombre, personaId: per.id, fecha: d.fecha, monto, estado: d.estado, origen: d.origen || "Fondo de dueños", descontado: !!old.descontado, notas: d.notas.trim()};
     const avA = rec.estado !== "Entregado" ? avisoReserva(rec.origen, monto, "$", ui.editing.adel) : "";
     if (await save("adelantos", ui.editing.adel, rec)) { toast(avA ? "Guardado. Ojo: " + avA : ui.editing.adel ? "Adelanto actualizado" : "Adelanto agregado a " + per.nombre); ui.editing.adel = null; ui.adelPara = null; render(); }
+  } else if (f.id === "fLiq") {
+    const per = S.personal.find(x => x.id === ui.bajaSel); if (!per) return;
+    const r = await guardarLiq(per, d);
+    if (r) { toast(r === "descontada" ? "Guardado. Se descontó de " + d.origen : "Liquidación guardada"); render(); }
   } else if (f.id === "fBaja") {
     const per = S.personal.find(x => x.id === ui.editing.per); if (!per) return;
     if (!d.fecha || !d.motivo.trim()) { toast("Poné la fecha y el motivo"); return; }
