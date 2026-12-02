@@ -735,7 +735,7 @@ function adelDesgloseHtml(lista) {
   <div class="tbl-wrap"><table><thead><tr><th>Fecha</th><th class="n">Monto</th><th>Sale de</th><th>Estado</th><th>Nota</th><th></th></tr></thead><tbody>${meses.map(m => {
     const l = sortBy(porMes[m], "fecha", -1), st = adelTotales(l);
     return `<tr class="grupoPago"><td colspan="6"><strong>${esc(mesLbl(m))}</strong> <span class="muted small">· ${l.length} ${l.length === 1 ? "adelanto" : "adelantos"} · ${pesos(st.total + st.pend)}${st.desc ? " · a descontar " + pesos(st.desc) : ""}</span></td></tr>` +
-      l.map(a => { const [e, c] = adelEst(a); return `<tr class="click" data-act="goAdel" data-id="${a.id}"><td>${fmtD(a.fecha)}</td><td class="n">${pesos(a.monto)}</td><td class="small">${esc(a.origen || "Fondo de dueños")}</td><td><span class="pill ${c}">${esc(e)}</span></td><td class="muted small">${esc(a.notas || "")}</td><td class="n">${a.estado === "Entregado" ? `<button class="b small" type="button" data-act="compAdel" data-id="${a.id}">Comprobante</button>` : ""}</td></tr>`; }).join("");
+      l.map(a => { const [e, c] = adelEst(a); return `<tr class="click" data-act="goAdel" data-id="${a.id}"><td>${fmtD(a.fecha)}</td><td class="n">${pesos(a.monto)}</td><td class="small">${esc(a.origen || "Fondo de dueños")}</td><td><span class="pill ${c}">${esc(e)}</span></td><td class="muted small">${esc(a.notas || "")}</td><td class="n"><button class="b small" type="button" data-act="compAdel" data-id="${a.id}">Comprobante</button></td></tr>`; }).join("");
   }).join("")}</tbody></table></div>`;
 }
 function adelPorEmpleadoHtml(fuente) {
@@ -795,10 +795,10 @@ function vAdelantos() {
       <label class="fl">¿De dónde sale la plata?<select id="ad_origen" name="origen" required>${opts(["Fondo de dueños","Retiros de caja"], e.origen || "Fondo de dueños")}</select></label>
       <label class="fl">Estado<select id="ad_estado" name="estado">${opts(["Entregado","Pendiente de entrega"], e.estado || "Entregado")}</select></label>
       <label class="fl wide">Notas<input id="ad_notas" name="notas" value="${esc(e.notas || "")}"></label>
-      <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Agregar adelanto"}</button>${e.id && e.estado === "Entregado" ? `<button class="b" type="button" data-act="compAdel" data-id="${e.id}">Comprobante (PDF)</button>` : ""}${e.id ? `<button class="b" type="button" data-act="cancelAdel">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delAdel" data-id="${e.id}">Borrar</button>` : ""}<span class="muted small">Un adelanto entregado se descuenta del fondo de dueños o de los retiros de caja, según lo que elijas, y se descuenta completo del sueldo siguiente.</span></div>
+      <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Agregar adelanto"}</button>${e.id ? `<button class="b" type="button" data-act="compAdel" data-id="${e.id}">Comprobante (PDF)</button>` : ""}${e.id ? `<button class="b" type="button" data-act="cancelAdel">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delAdel" data-id="${e.id}">Borrar</button>` : ""}<span class="muted small">Un adelanto entregado se descuenta del fondo de dueños o de los retiros de caja, según lo que elijas, y se descuenta completo del sueldo siguiente.</span></div>
     </form>
   </div>
-  <div class="card"><h3>Pendientes de entregar</h3>${tbl(pend, a => `<button class="b small" data-act="entregar" data-id="${a.id}" ${roOnly(3)}>Marcar entregado</button>`, "No hay adelantos pendientes de entregar.", "pend")}</div>
+  <div class="card"><h3>Pendientes de entregar</h3>${tbl(pend, a => `<div class="btns" style="justify-content:flex-end">${String(a.id).includes(",") ? "" : `<button class="b small" type="button" data-act="compAdel" data-id="${a.id}">Comprobante</button>`}<button class="b small" data-act="entregar" data-id="${a.id}" ${roOnly(3)}>Marcar entregado</button></div>`, "No hay adelantos pendientes de entregar.", "pend")}</div>
   <div class="card"><div class="toolbar"><h3 style="margin:0">Entregados, a descontar</h3>${sinDesc.length ? `<button class="b primary small" data-act="descontarTodos" data-n="${sinDesc.length}" ${roOnly(3)}>Descontar a todos (${sinDesc.length} · ${pesos(sinDesc.reduce((s,a)=>s+(a.monto||0),0))})</button>` : ""}</div>
     ${sinDesc.length ? `<p class="muted small" style="margin:6px 0 10px">Cuando ya pasaste los sueldos con los adelantos al contador, tocá "Descontar a todos" y pasan todos a "Ya descontados".</p>` : ""}${tbl(sinDesc, a => `<button class="b small" data-act="descontar" data-id="${a.id}" ${roOnly(3)}>Ya descontado</button>`, "No hay adelantos por descontar.", "sin")}</div>
   ${desc.length ? `<div class="card"><h3>Ya descontados</h3>${tbl(desc.map(a => ({...a, notas: [a.notas, a.descontadoFecha ? "Descontado el " + fmtD(a.descontadoFecha) : ""].filter(Boolean).join(" · ")})), a => `<button class="b small" data-act="nodescontar" data-id="${a.id}" ${roOnly(3)}>Deshacer</button>`, "", "desc")}</div>` : ""}`;
@@ -983,7 +983,6 @@ function comprobantePago(id) {
 }
 function comprobanteAdel(id) {
   const a = S.adelantos.find(x => x.id === id); if (!a) return;
-  if (a.estado !== "Entregado") { toast("El adelanto todavía no está entregado"); return; }
   const nom = nombreAdel(a), per = S.personal.find(p => p.id === a.personaId) || perDeNombre(a.empleado);
   const ci = per && priv("documentos") ? (per.documento || "").trim() : "";
   const k = adelKey(a), fA = a.fecha || today(), mes = fA.slice(0, 7);
