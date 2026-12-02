@@ -531,12 +531,13 @@ const empleadosOpts = (sel, soloActivos = true) => sortBy(S.personal, "nombre").
 const opts = (list, sel) => list.map(o => `<option ${o === sel ? "selected" : ""}>${esc(o)}</option>`).join("");
 const CATS = ["Aporte de socio","Venta","Jornal","Sueldo","Propina","Proveedor","Compra","Ajuste","Otro"];
 const NIV = {no: 0, ver: 1, cargar: 2, editar: 3};
-const SECS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retiros de caja"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["cobros","Cobros"],["temas","Temas internos"]];
-const PRIV = [["sueldos","Sueldos"],["documentos","Documento, teléfono y nacimiento"],["cuentas","Cuenta bancaria"],["contacto","Email, domicilio y contacto de emergencia"]];
+const SECS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retiros de caja"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal y Bajas"],["pagos","Pagos y vencimientos"],["cobros","Cobros"],["temas","Temas internos"]];
+const PRIV = [["sueldos","Sueldos (y liquidaciones en Bajas)"],["documentos","Documento, teléfono y nacimiento"],["cuentas","Cuenta bancaria"],["contacto","Email, domicilio y contacto de emergencia"]];
 function nivelDe(perfil, sec) {
   if (!perfil) return 0;
   if (perfil.rol === "admin") return 3;
   if (sec === "ajustes" || sec === "usuarios") return 0;
+  if (sec === "bajas") return privDe(perfil, "sueldos") ? nivelDe(perfil, "personal") : 0;
   const secs = perfil.permisos?.secciones;
   if (secs && typeof secs === "object") return NIV[secs[sec]] ?? 0;
   return perfil.rol === "carga" ? 3 : perfil.rol === "lectura" ? 1 : 0;
@@ -1149,7 +1150,7 @@ function vBajas() {
   ${sel ? fichaBaja(sel) : ""}
   <div class="card">
     <div class="toolbar"><h3 style="margin:0">Bajas y liquidaciones</h3>
-      <div class="btns">${fil.map(([k, l, n]) => `<button class="b small ${ui.bajasFil === k ? "primary" : ""}" type="button" data-act="bajasFil" data-id="${k}">${l} (${n})</button>`).join("")}<button class="b small" type="button" data-act="pdfBajas">Descargar PDF</button></div></div>
+      <div class="btns">${fil.map(([k, l, n]) => `<button class="b small ${ui.bajasFil === k ? "primary" : ""}" type="button" data-act="bajasFil" data-id="${k}">${l} (${n})</button>`).join("")}<button class="b small" type="button" data-act="pdfBajas">Descargar PDF de liquidaciones</button></div></div>
     <p class="muted small" style="margin:6px 0 0">Tocá una persona para ver sus datos y marcar la liquidación. Si la pagás desde Retiros de caja o el Fondo de dueños, se descuenta de ese saldo al marcarla pagada; si es por el banco, no toca la caja.</p>
     ${lista.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Persona</th><th>Último día</th>${priv("cuentas") ? "<th>Banco y cuenta</th>" : ""}<th>Liquidación</th></tr></thead><tbody>${lista.map(p => { const l = liqDe(p); return `<tr class="click" data-act="verBaja" data-id="${esc(p.id)}"${ui.bajaSel === p.id ? ' style="background:var(--soft, rgba(0,0,0,.05))"' : ""}><td>${esc(p.nombre)}<div class="muted small">${esc([p.sector === "Sala" ? "Salón" : p.sector, p.cargo].filter(Boolean).join(" · "))}</div></td><td>${fmtD(p.baja)}${p.bajaMotivo ? `<div class="muted small">${esc(p.bajaMotivo)}</div>` : ""}</td>${priv("cuentas") ? `<td>${cta(p)}</td>` : ""}<td>${liqPill(p)}${liqResumen(l) ? `<div class="muted small">${esc(liqResumen(l))}</div>` : ""}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">${ui.bajasFil === "pendientes" ? "No hay liquidaciones pendientes." : ui.bajasFil === "pagadas" ? "Todavía no hay liquidaciones pagadas." : "No hay bajas."}</div>`}
   </div>`;
