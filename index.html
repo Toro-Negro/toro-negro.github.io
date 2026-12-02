@@ -711,10 +711,10 @@ function vFuerte() {
       <label class="fl">Dólares<input id="cf_u" name="dolares" inputmode="decimal" value="${e.dolares ?? ""}"></label>
       <label class="fl wide">Motivo<input id="cf_mot" name="motivo" required value="${esc(e.motivo || "")}" placeholder="Retiro de la caja del restorán"></label>
       ${notaVinc(e)}
-      <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Registrar"}</button>${e.id ? `<button class="b" type="button" data-act="cancelCF">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delCF" data-id="${e.id}">Borrar</button>` : ""}<span class="muted small">Acá van solo los retiros de la caja del restorán. Lo que te dan los dueños y lo que gastás de esa plata va en Fondo de dueños.</span></div>
+      <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Registrar"}</button>${e.id ? `<button class="b" type="button" data-act="compCF" data-id="${e.id}">Comprobante (PDF)</button><button class="b" type="button" data-act="cancelCF">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delCF" data-id="${e.id}">Borrar</button>` : ""}<span class="muted small">Acá van solo los retiros de la caja del restorán. Lo que te dan los dueños y lo que gastás de esa plata va en Fondo de dueños.</span></div>
       ${avisoBorrar("cf", e.id)}
     </form>
-    ${rows.length ? `<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Fecha</th><th>Motivo</th><th class="n">Pesos</th><th class="n">Dólares</th></tr></thead><tbody>${rows.map(x => `<tr class="click" data-act="${x._adel ? "goAdel" : "editCF"}" data-id="${x.id}"><td>${fmtD(x.fecha)}</td><td>${esc(x.motivo)} <span class="pill ${x.tipo === "Salida" ? "bad" : "good"}">${esc(x.tipo)}</span>${x._adel ? "" : tagPago(x) + tagProp(x)}${cfPend(x) ? ' <span class="pill warn">Pendiente, reservada</span>' : ""}</td><td class="n">${x.pesos ? pesos(x.pesos) : "—"}</td><td class="n">${x.dolares ? usd(x.dolares) : "—"}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No hay retiros todavía.</div>`}
+    ${rows.length ? `<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Fecha</th><th>Motivo</th><th class="n">Pesos</th><th class="n">Dólares</th><th></th></tr></thead><tbody>${rows.map(x => `<tr class="click" data-act="${x._adel ? "goAdel" : "editCF"}" data-id="${x.id}"><td>${fmtD(x.fecha)}</td><td>${esc(x.motivo)} <span class="pill ${x.tipo === "Salida" ? "bad" : "good"}">${esc(x.tipo)}</span>${x._adel ? "" : tagPago(x) + tagProp(x)}${cfPend(x) ? ' <span class="pill warn">Pendiente, reservada</span>' : ""}</td><td class="n">${x.pesos ? pesos(x.pesos) : "—"}</td><td class="n">${x.dolares ? usd(x.dolares) : "—"}</td><td class="n"><button class="b small" type="button" data-act="${x._adel ? "compAdel" : "compCF"}" data-id="${x.id}" title="Bajar el comprobante en PDF para firmar">Comprobante</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No hay retiros todavía.</div>`}
   </div>
   ${cardAdelCaja("Retiros de caja")}
   ${arqueoCard("Retiros de caja", f.pesos, f.usd)}`;
@@ -919,9 +919,11 @@ async function comprobantePdf(c) {
     doc.text("TORO NEGRO · MANDU SAS · RUT 221089590010", x + 30, y0 + 16); doc.text("Rambla Claudio Williman (parada 19) y Av. Antonio Camacho, Maldonado", x + 30, y0 + 20);
     doc.setTextColor(0); doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.text(copia, W - 18, y0 + 11, {align: "right"});
     doc.setFont("helvetica", "normal"); doc.text("Nº " + (c.nro || "____________"), W - 18, y0 + 16, {align: "right"});
-    doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.text(m0(c.monto), W - 18, y0 + 23, {align: "right"});
-    let y = y0 + 33; doc.setFont("helvetica", "normal"); doc.setFontSize(10.5);
-    doc.splitTextToSize(`${c.recibimosDe ? "Recibimos de " + c.recibimosDe : "Recibí de MANDU SAS (Toro Negro)"} la suma de ${m0(c.monto)} (${enLetras(c.monto)} ${dol ? "dólares estadounidenses" : "pesos uruguayos"}) ${c.porque}.`, W - 36).forEach(l => { doc.text(l, x, y); y += 5.5; });
+    if (c.importes) { doc.setFont("helvetica", "bold"); doc.setFontSize(c.importes.length > 1 ? 13 : 16); c.importes.forEach(([mo, v], i) => doc.text((mo === "US$" ? "US$ " : "$ ") + nf0.format(Math.round(v)), W - 18, y0 + 23 + i * 5.5, {align: "right"})); }
+    else { doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.text(m0(c.monto), W - 18, y0 + 23, {align: "right"}); }
+    let y = y0 + 33 + (c.importes && c.importes.length > 1 ? 4 : 0); doc.setFont("helvetica", "normal"); doc.setFontSize(10.5);
+    const suma = c.importes ? c.importes.map(([mo, v]) => `${(mo === "US$" ? "US$ " : "$ ") + nf0.format(Math.round(v))} (${enLetras(v)} ${mo === "US$" ? "dólares estadounidenses" : "pesos uruguayos"})`).join(" y ") : `${m0(c.monto)} (${enLetras(c.monto)} ${dol ? "dólares estadounidenses" : "pesos uruguayos"})`;
+    doc.splitTextToSize(`${c.prefijo || (c.recibimosDe ? "Recibimos de " + c.recibimosDe : "Recibí de MANDU SAS (Toro Negro)")} la suma de ${suma} ${c.porque}.`, W - 36).forEach(l => { doc.text(l, x, y); y += 5.5; });
     y += 1; doc.setFontSize(9.5);
     c.detalle.filter(([, v]) => v).forEach(([k, v]) => {
       doc.setFont("helvetica", "bold"); doc.text(k + ":", x, y); doc.setFont("helvetica", "normal");
@@ -984,6 +986,28 @@ function comprobantePago(id) {
     tabla: hechas.length > 1 ? {titulo: "Partes pagadas", filas: hechas.map(f => [fmtD(f.fecha), f.tipo + (f.tipo === "Efectivo" && f.desde ? " · " + f.desde : ""), money(f.monto, mon)]), totalLbl: "Total pagado", total: money(monto, mon)} : null,
     recibe: p.proveedor + (per?.cargo ? " · " + per.cargo : ""), conCI: true, ci, aclaracion: true, firmaIzq: "Firma de quien recibe el pago",
     archivo: `comprobante_pago_${fecha}_${archNom(p.proveedor)}`
+  });
+}
+/* comprobante de una entrada o salida de Retiros de caja (pesos y/o dólares) */
+function comprobanteCF(id) {
+  const x = S.cajaFuerte.find(m => m.id === id); if (!x) return;
+  const imp = [x.pesos ? ["$", +x.pesos] : null, x.dolares ? ["US$", +x.dolares] : null].filter(Boolean);
+  if (!imp.length) { toast("El movimiento no tiene monto"); return; }
+  const ent = x.tipo !== "Salida", fecha = x.fecha || today(), pg = pagoDe(x);
+  const quien = pg?.proveedor || "", per = quien && perDeNombre(quien), ci = per && priv("documentos") ? (per.documento || "").trim() : "";
+  const mot = (x.motivo || "").trim(), cot = S.cfg.cotizacion;
+  const equiv = x.dolares ? pesos((+x.pesos || 0) + (+x.dolares) * cot) + ` (dólares a $${nf0.format(cot)})` : "";
+  const admin = (S.perfil?.nombre || "") + " (administración)";
+  comprobantePdf({
+    titulo: ent ? "Comprobante de entrada" : "Comprobante de salida", nro: nroComp(ent ? "RE" : "RS", x.id),
+    monto: imp[0][1], moneda: imp[0][0], importes: imp, fecha,
+    prefijo: ent ? "Recibí de la caja del restorán" : undefined,
+    porque: (ent ? "para Retiros de caja" : "de Retiros de caja") + (mot ? ", en concepto de: " + mot : ""),
+    detalle: [["Movimiento", ent ? "Entrada a Retiros de caja" : "Salida de Retiros de caja" + (cfPend(x) ? " (pendiente, reservada)" : "")], ["Total en pesos", equiv]],
+    aclaracion: true,
+    ...(ent ? {recibe: admin, recibeLbl: "Recibe", firmaIzq: "Firma de quien entrega la plata", conCI: false}
+            : {recibe: quien ? quien + (per?.cargo ? " · " + per.cargo : "") : "________________________________", firmaIzq: "Firma de quien recibe la plata", conCI: true, ci}),
+    archivo: `comprobante_${ent ? "entrada" : "salida"}_retiros_${fecha}_${archNom(quien || mot).slice(0, 40)}`
   });
 }
 function comprobanteAdel(id) {
@@ -1595,6 +1619,7 @@ document.addEventListener("click", async ev => {
     case "pdfCobro": { ev.stopPropagation?.(); const x = (S.cobros || []).find(r => r.id === id); if (x) cobroPdf(cobroDeRegistro(x)); break; }
     case "delCobro": ev.stopPropagation?.(); conf(async () => { await remove("cobros", id); if (ui.cobro?.id === id) ui.cobro = {...ui.cobro, id: null}; render(); }); break;
     case "compAdel": comprobanteAdel(id); break;
+    case "compCF": comprobanteCF(id); break;
     case "goProp": tab = "propinas"; ui.semana = id; ui.editing = {}; ui.resFicha = null; render(); $("#propPago")?.scrollIntoView({block: "start"}); break;
     case "propParte": { const r = reservas().find(x => x.k === id); if (!r) break; tab = tabFuente(r.fuente); ui.editing = {}; ui.resFicha = r.k; render(); $("#resCard")?.scrollIntoView({block: "start"}); break; }
     case "newPer": ui.editing.per = "nuevo"; render(); $("#fPer input[name=nombre]")?.focus(); break;
