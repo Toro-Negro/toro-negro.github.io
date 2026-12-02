@@ -342,7 +342,7 @@ function fichaReserva(r) {
     : [fila("Motivo", esc(g.motivo)), fila("Pesos", g.pesos ? pesos(g.pesos) : ""), fila("Dólares", g.dolares ? usd(g.dolares) : ""), fila("Fecha", g.fecha ? fmtD(g.fecha) : ""), fila("Estado", esc(g.estado || "Hecha"))];
   return `<div class="card ficha" id="resFicha">
     <div class="toolbar"><div><h2 style="margin:0">${money(r.monto, r.moneda)} · ${esc(r.para)}</h2><div class="muted small" style="margin-top:2px">${esc(resTipo(r))}${r.quien ? " · " + esc(r.quien) : ""} <span class="pill ${r.hecha ? "good" : "warn"}">${r.hecha ? (r.prop ? "Entregada" : "Hecha") : "Pendiente"}</span></div></div>
-      <div class="btns">${!r.hecha && nivRes(r.tipo) >= 3 ? `<button class="b primary" type="button" data-act="resHecha" data-id="${esc(r.k)}">${r.prop ? "Marcar entregada" : "Marcar hecha"}</button>` : ""}${r.prop && niv("propinas") ? `<button class="b" type="button" data-act="goProp" data-id="${esc(r.prop)}">Ir a la propina</button>` : ""}${nivRes(r.tipo) ? `<button class="b" type="button" data-act="resGasto" data-id="${esc(r.k)}">${r.prop ? "Ver el registro" : "Ver el gasto"}</button>` : ""}<button class="b" type="button" data-act="resVolver">Volver</button></div></div>
+      <div class="btns">${r.hecha && r.tipo === "pago" ? `<button class="b primary" type="button" data-act="compPago" data-id="${esc(r.pagoId)}">Comprobante de pago (PDF)</button>` : ""}${!r.hecha && nivRes(r.tipo) >= 3 ? `<button class="b primary" type="button" data-act="resHecha" data-id="${esc(r.k)}">${r.prop ? "Marcar entregada" : "Marcar hecha"}</button>` : ""}${r.prop && niv("propinas") ? `<button class="b" type="button" data-act="goProp" data-id="${esc(r.prop)}">Ir a la propina</button>` : ""}${nivRes(r.tipo) ? `<button class="b" type="button" data-act="resGasto" data-id="${esc(r.k)}">${r.prop ? "Ver el registro" : "Ver el gasto"}</button>` : ""}<button class="b" type="button" data-act="resVolver">Volver</button></div></div>
     <div class="bloques">
     ${bloque("Reserva", [fila("Monto", money(r.monto, r.moneda)), fila("Sale de", esc(r.fuente)), fila("Para qué", esc(r.para)), fila("Fecha", r.fecha ? fmtD(r.fecha) : ""), fila("Estado", r.hecha ? "Hecha, ya se descontó" : "Pendiente, la plata está apartada")])}
     ${bloque(r.prop ? "Propina de la semana" : RES_TIPO[r.tipo], gasto)}
@@ -447,7 +447,7 @@ async function marcarForma(id, idx) {
   let okS = true; for (const [p2, desde, fecha] of salidasDe(rec, id)) if (!(await registrarSalida(p2, desde, fecha))) { okS = false; return; }
   if (!okS) return;
   if (await patch("pagos", id, {formas, estado: rec.estado, pagadoDesde: rec.pagadoDesde, fechaPago: rec.fechaPago, vencimiento: rec.vencimiento || null})) {
-    toast(esReserva(f0) ? "Pagado y descontado de " + f0.desde + ". La reserva se liberó" : todas ? "Marcado como pagado" : "Parte marcada como hecha, queda saldo por pagar"); render();
+    ui.compListo = id; toast(esReserva(f0) ? "Pagado y descontado de " + f0.desde + ". La reserva se liberó" : todas ? "Marcado como pagado" : "Parte marcada como hecha, queda saldo por pagar"); render();
     if (todas) await crearSiguiente({...rec, id}); }
 }
 async function quitarSalidas(pagoId) {
@@ -954,24 +954,30 @@ async function comprobantePdf(c) {
   doc.save(c.archivo + ".pdf");
 }
 const archNom = s => norm(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
-const nroComp = (pre, id) => pre + "-" + String(id || "").slice(-5).toUpperCase();
+const nroComp = (pre, id) => pre + "-" + String(id || "").replace(/[^a-z0-9]/gi, "").slice(-5).toUpperCase();
 const perDeNombre = n => S.personal.find(p => norm(p.nombre) === norm(n || ""));
+/* después de marcar un pago como hecho: aviso con el botón para bajar el comprobante y que lo firme quien cobra */
+function avisoComp(pagoId) {
+  const p = ui.compListo === pagoId && S.pagos.find(x => x.id === pagoId); if (!p) return "";
+  return `<div class="card" style="border-left:4px solid var(--good, #2e7d32)"><div class="toolbar"><div><b>Listo, el pago a ${esc(p.proveedor || "")} quedó hecho.</b><div class="muted small">Bajá el comprobante, imprimilo y que lo firme quien recibe la plata (original para la persona, copia para la empresa).</div></div>
+    <div class="btns" style="margin:0"><button class="b primary" type="button" data-act="compPago" data-id="${esc(p.id)}">Comprobante de pago (PDF)</button><button class="b" type="button" data-act="compCerrar">Cerrar</button></div></div></div>`;
+}
 function comprobantePago(id) {
   const p = S.pagos.find(x => x.id === id); if (!p) return;
   const fs = formasDe(p), hechas = sortBy(fs.filter(f => f.hecha), "fecha");
   const monto = fs.length ? sumaFormas(hechas) : (p.monto || 0);
   if (!monto) { toast(fs.length ? "Todavía no hay ninguna parte hecha" : "El pago no tiene monto"); return; }
   const fecha = (fs.length ? hechas.map(f => f.fecha).filter(Boolean).pop() : p.fechaPago) || today();
-  const per = p.tipo === "Personal" ? perDeNombre(p.proveedor) : null, ci = per && priv("documentos") ? (per.documento || "").trim() : "";
+  const per = perDeNombre(p.proveedor), ci = per && priv("documentos") ? (per.documento || "").trim() : "";
   const falta = restante(p), mon = p.moneda || "$";
   const desde = fs.length ? [...new Set(hechas.map(f => f.tipo + (f.tipo === "Efectivo" && f.desde ? " (" + f.desde + ")" : "")))].join(", ") : (p.pagadoDesde ? desdeLbl(p.pagadoDesde) : "");
   comprobantePdf({
     titulo: "Comprobante de pago", nro: nroComp("PG", p.id), monto, moneda: mon, fecha,
     porque: "en concepto de " + (p.concepto || "pago" + (p.tipo ? " (" + p.tipo.toLowerCase() + ")" : "")),
     detalle: [["Pagado a", p.proveedor], ["Concepto", p.concepto], ["Forma de pago", hechas.length > 1 ? "" : desde],
-      ["Queda por pagar", fs.length && falta ? money(falta, mon) + " de un total de " + money(p.monto ?? sumaFormas(fs), mon) : ""], ["Detalle", p.notas]],
+      ["Queda por pagar", fs.length && falta ? money(falta, mon) + " de un total de " + money(p.monto ?? sumaFormas(fs), mon) : ""]],
     tabla: hechas.length > 1 ? {titulo: "Partes pagadas", filas: hechas.map(f => [fmtD(f.fecha), f.tipo + (f.tipo === "Efectivo" && f.desde ? " · " + f.desde : ""), money(f.monto, mon)]), totalLbl: "Total pagado", total: money(monto, mon)} : null,
-    recibe: p.proveedor + (per?.cargo ? " · " + per.cargo : ""), conCI: !!per, ci,
+    recibe: p.proveedor + (per?.cargo ? " · " + per.cargo : ""), conCI: true, ci, aclaracion: true, firmaIzq: "Firma de quien recibe el pago",
     archivo: `comprobante_pago_${fecha}_${archNom(p.proveedor)}`
   });
 }
@@ -1343,7 +1349,7 @@ function vPagos() {
   const tP = pend.filter(p => p.moneda !== "US$").reduce((s, p) => s + restante(p), 0);
   const tU = pend.filter(p => p.moneda === "US$").reduce((s, p) => s + restante(p), 0);
   const venc = pend.filter(p => p.vencimiento && p.vencimiento < today());
-  return `
+  return `${avisoComp(ui.compListo)}
   <div class="grid">
     <div class="card tile"><div class="label">Pendiente en pesos</div><div class="num">${pesos(tP)}</div></div>
     <div class="card tile"><div class="label">Pendiente en dólares</div><div class="num">${usd(tU)}</div><div class="note">= ${pesos(tU * S.cfg.cotizacion)} a $${nf0.format(S.cfg.cotizacion)}</div></div>
@@ -1379,7 +1385,7 @@ function vPagos() {
   ${vPagosFecha()}
   <div class="card">
     <div class="toolbar"><h3 style="margin:0">Pagos</h3><div class="btns" style="margin:0"><select id="pgEst" aria-label="Estado">${[["pendiente","Pendientes"],["pagado","Pagados"],["todos","Todos"]].map(([k,l]) => `<option value="${k}" ${ui.pagosEstado === k ? "selected" : ""}>${l}</option>`).join("")}</select><button class="b small" type="button" data-act="pdfPagos" ${list.length ? "" : "disabled"}>Descargar PDF</button></div></div>
-    ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Vence</th><th>Proveedor</th><th class="n">Monto</th><th></th></tr></thead><tbody>${filasPagos(list, p => `<tr class="click" data-act="editPago" data-id="${p.id}"><td>${p.estado === "Pagado" ? `<span class="pill good">Pagado</span>` : vencPill(p.vencimiento)}</td><td>${esc(p.proveedor)} <span class="muted small">· ${esc(p.tipo || "")}${p.repetir === "mensual" ? " · todos los meses" : ""}</span><div class="muted small">${esc([p.concepto, p.notas].filter(Boolean).join(" · "))}</div>${formasDe(p).length ? `<div class="small">${esc(formasTxt(p))}</div>` : ""}</td><td class="n">${p.monto == null ? '<span class="pill warn">a definir</span>' : money(p.monto, p.moneda)}${formasDe(p).length && p.estado !== "Pagado" ? `<div class="muted small">falta ${money(restante(p), p.moneda)}</div>` : ""}</td><td class="n">${p.estado !== "Pagado" && formasDe(p).length ? (formasDe(p).filter(f => !f.hecha).length === 1 ? `<div class="btns" style="justify-content:flex-end"><button class="b small" type="button" data-act="formaHecha" data-id="${p.id}" ${roOnly(3)}>Marcar pagado</button><button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver formas</button></div>` : `<button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver formas</button>`) : p.estado !== "Pagado" ? (ui.pagando === p.id ? `<div class="small muted" style="margin-bottom:4px">¿De dónde sale la plata?</div><div class="btns" style="justify-content:flex-end"><button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="Fondo de dueños">Fondo de dueños</button><button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="Retiros de caja">Retiros de caja</button>${desdes().slice(2).map(x => `<button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="${esc(x)}">${esc(desdeLbl(x))}</button>`).join("")}<button class="b small" data-act="editPago" data-id="${p.id}" data-nuevo="1">+ Otra forma…</button><button class="b small" data-act="pagarCancel">Cancelar</button></div>` : `<button class="b small" data-act="pagar" data-id="${p.id}" ${roOnly(3)} ${p.monto == null ? "disabled title=\"Primero poné el monto\"" : ""}>Marcar pagado</button>`) : `<span class="muted small">${esc(p.pagadoDesde ? desdeLbl(p.pagadoDesde) : "")}${p.fechaPago ? "<br>" + fmtD(p.fechaPago) : ""}</span><div><button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver / editar</button></div>`}</td></tr>`)}</tbody></table></div>` : `<div class="empty">No hay pagos en esta lista.</div>`}
+    ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Vence</th><th>Proveedor</th><th class="n">Monto</th><th></th></tr></thead><tbody>${filasPagos(list, p => `<tr class="click" data-act="editPago" data-id="${p.id}"><td>${p.estado === "Pagado" ? `<span class="pill good">Pagado</span>` : vencPill(p.vencimiento)}</td><td>${esc(p.proveedor)} <span class="muted small">· ${esc(p.tipo || "")}${p.repetir === "mensual" ? " · todos los meses" : ""}</span><div class="muted small">${esc([p.concepto, p.notas].filter(Boolean).join(" · "))}</div>${formasDe(p).length ? `<div class="small">${esc(formasTxt(p))}</div>` : ""}</td><td class="n">${p.monto == null ? '<span class="pill warn">a definir</span>' : money(p.monto, p.moneda)}${formasDe(p).length && p.estado !== "Pagado" ? `<div class="muted small">falta ${money(restante(p), p.moneda)}</div>` : ""}</td><td class="n">${p.estado !== "Pagado" && formasDe(p).length ? (formasDe(p).filter(f => !f.hecha).length === 1 ? `<div class="btns" style="justify-content:flex-end"><button class="b small" type="button" data-act="formaHecha" data-id="${p.id}" ${roOnly(3)}>Marcar pagado</button><button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver formas</button></div>` : `<button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver formas</button>`) : p.estado !== "Pagado" ? (ui.pagando === p.id ? `<div class="small muted" style="margin-bottom:4px">¿De dónde sale la plata?</div><div class="btns" style="justify-content:flex-end"><button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="Fondo de dueños">Fondo de dueños</button><button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="Retiros de caja">Retiros de caja</button>${desdes().slice(2).map(x => `<button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="${esc(x)}">${esc(desdeLbl(x))}</button>`).join("")}<button class="b small" data-act="editPago" data-id="${p.id}" data-nuevo="1">+ Otra forma…</button><button class="b small" data-act="pagarCancel">Cancelar</button></div>` : `<button class="b small" data-act="pagar" data-id="${p.id}" ${roOnly(3)} ${p.monto == null ? "disabled title=\"Primero poné el monto\"" : ""}>Marcar pagado</button>`) : `<span class="muted small">${esc(p.pagadoDesde ? desdeLbl(p.pagadoDesde) : "")}${p.fechaPago ? "<br>" + fmtD(p.fechaPago) : ""}</span><div class="btns" style="justify-content:flex-end"><button class="b small" type="button" data-act="compPago" data-id="${p.id}">Comprobante</button><button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver / editar</button></div>`}</td></tr>`)}</tbody></table></div>` : `<div class="empty">No hay pagos en esta lista.</div>`}
   </div>`;
 }
 
@@ -1532,6 +1538,7 @@ document.addEventListener("click", async ev => {
     case "verSem": ui.semana = id; render(); window.scrollTo(0, 0); break;
     case "reciboProp": descargarReciboProp(id); break;
     case "compPago": comprobantePago(id); break;
+    case "compCerrar": ui.compListo = null; render(); break;
     case "cobroLimpiar": { ui.cobro = {...COBRO_DEF, ...cobroGuardado(), concepto: cobroEstado().concepto, id: null}; render(); break; }
     case "abrirCobro": { const x = (S.cobros || []).find(r => r.id === id); if (!x) break; ui.cobro = cobroDeRegistro(x); render(); window.scrollTo(0, 0); break; }
     case "pdfCobro": { ev.stopPropagation?.(); const x = (S.cobros || []).find(r => r.id === id); if (x) cobroPdf(cobroDeRegistro(x)); break; }
@@ -1601,7 +1608,7 @@ document.addEventListener("click", async ev => {
       const pg = S.pagos.find(x => x.id === id); if (!pg || pg.monto == null) break;
       const desde = el.dataset.desde;
       const ok = await registrarSalida(pg, desde, today());
-      if (ok && await patch("pagos", id, {estado: "Pagado", fechaPago: today(), pagadoDesde: desde})) { ui.pagando = null; toast(desde === "Fondo de dueños" || desde === "Retiros de caja" ? "Pagado y descontado de " + desde : "Marcado como pagado (" + desdeLbl(desde) + ")"); render(); await crearSiguiente(pg); }
+      if (ok && await patch("pagos", id, {estado: "Pagado", fechaPago: today(), pagadoDesde: desde})) { ui.pagando = null; ui.compListo = id; toast(desde === "Fondo de dueños" || desde === "Retiros de caja" ? "Pagado y descontado de " + desde : "Marcado como pagado (" + desdeLbl(desde) + ")"); render(); await crearSiguiente(pg); }
       break; }
     case "driveOk": if (await patch("pendientesDrive", id, {resuelto: true, resueltoFecha: today()})) toast("Marcado como cargado. Se puede deshacer abajo"); break;
     case "driveUndo": if (await patch("pendientesDrive", id, {resuelto: false})) toast("Volvió a pendientes"); break;
