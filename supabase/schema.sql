@@ -406,3 +406,6 @@ do $$ begin alter publication supabase_realtime add table public."propinasEfecti
 
 -- Fecha de alta en BPS (02/12/2026): la que figura en el registro de BPS, aparte de la fecha de ingreso
 alter table public.personal add column if not exists "fechaAltaBps" date;
+
+-- Notas del tema por pago (02/12/2026): se escriben en "Notas y PDF" y salen abajo de cada línea del PDF
+alter table public.pagos add column if not exists "notasTema" text;
