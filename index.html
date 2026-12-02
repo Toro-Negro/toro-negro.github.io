@@ -1252,6 +1252,56 @@ async function descargarPdfTemas() {
   doc.save(`temas_internos_${filtro}_${hoy}.pdf`);
 }
 
+/* lista de pagos y vencimientos en PDF, según el estado elegido en el selector (mismo formato que temas internos) */
+async function descargarPdfPagos() {
+  const filtro = ui.pagosEstado || "pendiente", hoy = today();
+  const lista = S.pagos.filter(p => filtro === "todos" || (filtro === "pagado" ? p.estado === "Pagado" : p.estado !== "Pagado"))
+    .sort((a, b) => (a.vencimiento || "9999") < (b.vencimiento || "9999") ? -1 : (a.vencimiento || "9999") > (b.vencimiento || "9999") ? 1 : (b.monto || 0) - (a.monto || 0));
+  if (!lista.length) { toast("No hay pagos en esta lista"); return; }
+  toast("Armando el PDF…");
+  try {
+    await cargarScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js");
+    await cargarScript("https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js");
+  } catch (e) { toast("No se pudo cargar el generador de PDF. Probá de nuevo."); return; }
+  const {jsPDF} = window.jspdf, doc = new jsPDF({unit: "mm", format: "a4"}), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  const logo = document.querySelector("img.logo")?.src;
+  if (logo) { try { doc.addImage(logo, "JPEG", 14, 10, 22, 22 * 0.6); } catch (e) {} }
+  const estTxt = {pendiente: "Pendientes", pagado: "Pagados", todos: "Todos (pendientes y pagados)"}[filtro];
+  doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.text("Pagos y vencimientos · " + estTxt, logo ? 40 : 14, 17);
+  const ahora = new Date(), hh = String(ahora.getHours()).padStart(2, "0") + ":" + String(ahora.getMinutes()).padStart(2, "0");
+  doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(110);
+  doc.text(`${lista.length} ${lista.length === 1 ? "pago" : "pagos"} · Generado el ${fmtD(hoy)} a las ${hh} h${S.perfil?.nombre ? " por " + S.perfil.nombre : ""}`, logo ? 40 : 14, 23);
+  doc.setTextColor(0);
+  const venTxt = p => { if (!p.vencimiento) return "Sin fecha"; if (p.estado === "Pagado") return fmtD(p.vencimiento); const d = Math.round((parseISO(p.vencimiento) - parseISO(hoy)) / 864e5); return fmtD(p.vencimiento) + (d < 0 ? "\nvencido" : d === 0 ? "\nhoy" : ""); };
+  const provTxt = p => (p.proveedor || "") + (p.tipo || p.repetir === "mensual" ? "\n" + [p.tipo, p.repetir === "mensual" ? "todos los meses" : ""].filter(Boolean).join(" · ") : "");
+  const formasPdf = p => formasDe(p).map(f => `${f.hecha ? "Hecha" : "Pendiente"}: ${f.tipo || ""}${f.desde ? " (" + desdeLbl(f.desde) + ")" : ""} ${money(f.monto, p.moneda)}${f.fecha ? " · " + fmtD(f.fecha) : ""}`).join("\n");
+  const conTxt = p => [[p.concepto, p.notas].filter(Boolean).join(" · "), formasPdf(p)].filter(Boolean).join("\n");
+  const montoTxt = p => p.monto == null ? "a definir" : money(p.monto, p.moneda);
+  const estTx = p => p.estado === "Pagado" ? "Pagado" + (p.fechaPago ? "\n" + fmtD(p.fechaPago) : "") + (p.pagadoDesde ? "\n" + desdeLbl(p.pagadoDesde) : "")
+    : "Pendiente" + (formasDe(p).length ? "\nfalta " + money(restante(p), p.moneda) : "");
+  doc.autoTable({
+    startY: 30, head: [["Vence", "Proveedor", "Concepto y notas", "Monto", "Estado"]],
+    body: lista.map(p => [venTxt(p), provTxt(p), conTxt(p), montoTxt(p), estTx(p)]),
+    styles: {fontSize: 8.5, cellPadding: 1.8, overflow: "linebreak", valign: "top"},
+    columnStyles: {0: {cellWidth: 22}, 1: {cellWidth: 40, fontStyle: "bold"}, 2: {cellWidth: "auto"}, 3: {cellWidth: 26, halign: "right"}, 4: {cellWidth: 28}},
+    headStyles: {fillColor: [40, 36, 32], textColor: 255, fontStyle: "bold"},
+    alternateRowStyles: {fillColor: [246, 244, 240]}, margin: {left: 14, right: 14},
+    didParseCell: d => { if (d.section === "body" && d.column.index === 0 && /vencido/.test(d.cell.raw)) d.cell.styles.textColor = [170, 30, 30]; },
+    didDrawPage: d => { doc.setFontSize(8); doc.setTextColor(140); doc.text("Toro Negro · Pagos y vencimientos", 14, H - 8); doc.text("Página " + doc.internal.getNumberOfPages(), W - 14, H - 8, {align: "right"}); doc.setTextColor(0); }
+  });
+  // totales de lo que sale en la lista: lo que falta pagar y, si hay pagados, lo pagado
+  const sum = (l, m, f) => l.filter(p => (p.moneda === "US$") === (m === "US$")).reduce((t, p) => t + f(p), 0);
+  const pend = lista.filter(p => p.estado !== "Pagado"), pag = lista.filter(p => p.estado === "Pagado");
+  const lin = [];
+  if (pend.length) { const tP = sum(pend, "$", restante), tU = sum(pend, "US$", restante); lin.push(`Total pendiente: ${pesos(tP)}${tU ? " + " + usd(tU) : ""}${pend.some(p => p.monto == null) ? " (sin contar los que están a definir)" : ""}`); }
+  if (pag.length) { const tP = sum(pag, "$", p => +p.monto || 0), tU = sum(pag, "US$", p => +p.monto || 0); lin.push(`Total pagado: ${pesos(tP)}${tU ? " + " + usd(tU) : ""}`); }
+  let y = doc.lastAutoTable.finalY + 8;
+  if (y + lin.length * 6 > H - 14) { doc.addPage(); y = 20; }
+  doc.setFont("helvetica", "bold"); doc.setFontSize(10);
+  lin.forEach((t, i) => doc.text(t, W - 14, y + i * 6, {align: "right"}));
+  doc.save(`pagos_${{pendiente: "pendientes", pagado: "pagados", todos: "todos"}[filtro]}_${hoy}.pdf`);
+}
+
 function pagosEnFechas(desde, hasta) {
   const en = f => f && (!desde || f >= desde) && (!hasta || f <= hasta);
   const out = [];
@@ -1328,7 +1378,7 @@ function vPagos() {
   </div>
   ${vPagosFecha()}
   <div class="card">
-    <div class="toolbar"><h3 style="margin:0">Pagos</h3><select id="pgEst" aria-label="Estado">${[["pendiente","Pendientes"],["pagado","Pagados"],["todos","Todos"]].map(([k,l]) => `<option value="${k}" ${ui.pagosEstado === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    <div class="toolbar"><h3 style="margin:0">Pagos</h3><div class="btns" style="margin:0"><select id="pgEst" aria-label="Estado">${[["pendiente","Pendientes"],["pagado","Pagados"],["todos","Todos"]].map(([k,l]) => `<option value="${k}" ${ui.pagosEstado === k ? "selected" : ""}>${l}</option>`).join("")}</select><button class="b small" type="button" data-act="pdfPagos" ${list.length ? "" : "disabled"}>Descargar PDF</button></div></div>
     ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Vence</th><th>Proveedor</th><th class="n">Monto</th><th></th></tr></thead><tbody>${filasPagos(list, p => `<tr class="click" data-act="editPago" data-id="${p.id}"><td>${p.estado === "Pagado" ? `<span class="pill good">Pagado</span>` : vencPill(p.vencimiento)}</td><td>${esc(p.proveedor)} <span class="muted small">· ${esc(p.tipo || "")}${p.repetir === "mensual" ? " · todos los meses" : ""}</span><div class="muted small">${esc([p.concepto, p.notas].filter(Boolean).join(" · "))}</div>${formasDe(p).length ? `<div class="small">${esc(formasTxt(p))}</div>` : ""}</td><td class="n">${p.monto == null ? '<span class="pill warn">a definir</span>' : money(p.monto, p.moneda)}${formasDe(p).length && p.estado !== "Pagado" ? `<div class="muted small">falta ${money(restante(p), p.moneda)}</div>` : ""}</td><td class="n">${p.estado !== "Pagado" && formasDe(p).length ? (formasDe(p).filter(f => !f.hecha).length === 1 ? `<div class="btns" style="justify-content:flex-end"><button class="b small" type="button" data-act="formaHecha" data-id="${p.id}" ${roOnly(3)}>Marcar pagado</button><button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver formas</button></div>` : `<button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver formas</button>`) : p.estado !== "Pagado" ? (ui.pagando === p.id ? `<div class="small muted" style="margin-bottom:4px">¿De dónde sale la plata?</div><div class="btns" style="justify-content:flex-end"><button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="Fondo de dueños">Fondo de dueños</button><button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="Retiros de caja">Retiros de caja</button>${desdes().slice(2).map(x => `<button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="${esc(x)}">${esc(desdeLbl(x))}</button>`).join("")}<button class="b small" data-act="editPago" data-id="${p.id}" data-nuevo="1">+ Otra forma…</button><button class="b small" data-act="pagarCancel">Cancelar</button></div>` : `<button class="b small" data-act="pagar" data-id="${p.id}" ${roOnly(3)} ${p.monto == null ? "disabled title=\"Primero poné el monto\"" : ""}>Marcar pagado</button>`) : `<span class="muted small">${esc(p.pagadoDesde ? desdeLbl(p.pagadoDesde) : "")}${p.fechaPago ? "<br>" + fmtD(p.fechaPago) : ""}</span><div><button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver / editar</button></div>`}</td></tr>`)}</tbody></table></div>` : `<div class="empty">No hay pagos en esta lista.</div>`}
   </div>`;
 }
@@ -1495,6 +1545,7 @@ document.addEventListener("click", async ev => {
     case "editTema": ui.editing = {tema: id}; render(); window.scrollTo(0, 0); break;
     case "cancelTema": ui.editing = {}; render(); break;
     case "pdfTemas": descargarPdfTemas(); break;
+    case "pdfPagos": descargarPdfPagos(); break;
     case "delTema": conf(async () => { await remove("temas", id); ui.editing = {}; }); break;
     case "resolverTema": ev.stopPropagation?.(); await patch("temas", id, {estado: "Resuelto", resueltoFecha: today()}); break;
     case "reabrirTema": ev.stopPropagation?.(); await patch("temas", id, {estado: "Abierto", resueltoFecha: null}); break;
