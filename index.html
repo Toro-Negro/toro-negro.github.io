@@ -995,15 +995,14 @@ function comprobanteCF(id) {
   if (!imp.length) { toast("El movimiento no tiene monto"); return; }
   const ent = x.tipo !== "Salida", fecha = x.fecha || today(), pg = pagoDe(x);
   const quien = pg?.proveedor || "", per = quien && perDeNombre(quien), ci = per && priv("documentos") ? (per.documento || "").trim() : "";
-  const mot = (x.motivo || "").trim(), cot = S.cfg.cotizacion;
-  const equiv = x.dolares ? pesos((+x.pesos || 0) + (+x.dolares) * cot) + ` (dólares a $${nf0.format(cot)})` : "";
+  const mot = (x.motivo || "").trim();
   const admin = (S.perfil?.nombre || "") + " (administración)";
   comprobantePdf({
     titulo: ent ? "Comprobante de entrada" : "Comprobante de salida", nro: nroComp(ent ? "RE" : "RS", x.id),
     monto: imp[0][1], moneda: imp[0][0], importes: imp, fecha,
     prefijo: ent ? "Recibí de la caja del restorán" : undefined,
     porque: (ent ? "para Retiros de caja" : "de Retiros de caja") + (mot ? ", en concepto de: " + mot : ""),
-    detalle: [["Movimiento", ent ? "Entrada a Retiros de caja" : "Salida de Retiros de caja" + (cfPend(x) ? " (pendiente, reservada)" : "")], ["Total en pesos", equiv]],
+    detalle: [["Movimiento", ent ? "Entrada a Retiros de caja" : "Salida de Retiros de caja" + (cfPend(x) ? " (pendiente, reservada)" : "")], ["Total en pesos", x.pesos ? pesos(+x.pesos).replace(/,00$/, "") : ""], ["Total en dólares", x.dolares ? usd(+x.dolares).replace(/,00$/, "") : ""]],
     aclaracion: true,
     ...(ent ? {recibe: admin, recibeLbl: "Recibe", firmaIzq: "Firma de quien entrega la plata", conCI: false}
             : {recibe: quien ? quien + (per?.cargo ? " · " + per.cargo : "") : "________________________________", firmaIzq: "Firma de quien recibe la plata", conCI: true, ci}),
