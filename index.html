@@ -93,6 +93,11 @@ tr.click:hover td{background:var(--surface-2)}
 .ficha .bloque{border:1px solid var(--line,#e5e2dc);border-radius:10px;padding:10px 12px;min-width:0}
 .ficha .bloque h3{margin:0 0 8px}.ficha dl{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;margin:0}
 .ficha dt{color:var(--mute,#7a746c);font-size:.85em;padding-top:1px}.ficha dd .pill{white-space:normal;display:inline-block}.ficha dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.pgDet td{background:var(--soft, rgba(127,127,127,.06));padding-top:8px;padding-bottom:10px}
+.pgDet dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:13px}.pgDet dt{color:var(--muted)}.pgDet dd{margin:0;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.notaTema{border-left:3px solid var(--accent);padding:6px 10px;margin-top:8px;border-radius:0 8px 8px 0;background:var(--bg);white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+.flecha{all:unset;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;font-size:13px;color:var(--muted);vertical-align:middle;margin-right:4px}.flecha:hover{background:var(--soft, rgba(127,127,127,.12))}.flecha:focus-visible{outline:2px solid var(--accent)}
+.pnota{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px}.pnota .pnHead{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;justify-content:space-between;margin-bottom:6px}.pnota textarea{resize:vertical}
 .recien{margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--good-soft,#e8f3ec)}
 .lnk{color:inherit;text-decoration:underline;text-decoration-color:var(--line,#ccc);text-underline-offset:3px}.lnk:hover{text-decoration-color:currentColor}
 .card.plegada > form,.card.plegada > p.muted{display:none}
@@ -147,7 +152,7 @@ const S = {cfg: {cotizacion: 41, diasAcreditacion: 15}, ready: {}, canWrite: tru
 COLS.forEach(c => S[c] = []);
 let db = null, dl = true;
 let tab = "resumen";
-const ui = {editing: {}, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", semana: monday(today()), movSemana: ""};
+const ui = {editing: {}, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPrev: false, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: ""};
 
 const TABS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retiros de caja"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["pagos","Pagos y vencimientos"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
 
@@ -512,7 +517,7 @@ function render() {
   if (!S.perfil) return;
   const active = document.activeElement; const keepId = active && active.id;
   $("#main").innerHTML = views[tab]();
-  if (keepId) { const el = document.getElementById(keepId); if (el && el.tagName === "INPUT" && el.type !== "checkbox") { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (_) {} } }
+  if (keepId) { const el = document.getElementById(keepId); if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA") && el.type !== "checkbox") { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (_) {} } }
 }
 const empleadosOpts = (sel, soloActivos = true) => sortBy(S.personal, "nombre").filter(p => !soloActivos || estadoPersona(p) !== "Baja" || p.nombre === sel).map(p => `<option ${p.nombre === sel ? "selected" : ""}>${esc(p.nombre)}</option>`).join("");
 const opts = (list, sel) => list.map(o => `<option ${o === sel ? "selected" : ""}>${esc(o)}</option>`).join("");
@@ -1260,8 +1265,7 @@ async function descargarPdfTemas() {
 /* lista de pagos y vencimientos en PDF, según el estado elegido en el selector (mismo formato que temas internos) */
 async function descargarPdfPagos() {
   const filtro = ui.pagosEstado || "pendiente", hoy = today();
-  const lista = S.pagos.filter(p => filtro === "todos" || (filtro === "pagado" ? p.estado === "Pagado" : p.estado !== "Pagado"))
-    .sort((a, b) => (a.vencimiento || "9999") < (b.vencimiento || "9999") ? -1 : (a.vencimiento || "9999") > (b.vencimiento || "9999") ? 1 : (b.monto || 0) - (a.monto || 0));
+  const lista = pagosLista();
   if (!lista.length) { toast("No hay pagos en esta lista"); return; }
   toast("Armando el PDF…");
   try {
@@ -1284,14 +1288,20 @@ async function descargarPdfPagos() {
   const montoTxt = p => p.monto == null ? "a definir" : money(p.monto, p.moneda);
   const estTx = p => p.estado === "Pagado" ? "Pagado" + (p.fechaPago ? "\n" + fmtD(p.fechaPago) : "") + (p.pagadoDesde ? "\n" + desdeLbl(p.pagadoDesde) : "")
     : "Pendiente" + (formasDe(p).length ? "\nfalta " + money(restante(p), p.moneda) : "");
+  // cada pago es una línea y, si tiene notas del tema, abajo va una fila con las notas a todo el ancho
+  const cuerpo = [], grupo = [];
+  lista.forEach((p, i) => {
+    cuerpo.push([venTxt(p), provTxt(p), conTxt(p), montoTxt(p), estTx(p)]); grupo.push(i);
+    if (ui.pdfConNotas && (p.notasTema || "").trim()) { cuerpo.push([{content: "Notas: " + p.notasTema.trim(), colSpan: 5, styles: {fontStyle: "italic", fontSize: 8.5, textColor: [60, 55, 50], cellPadding: {top: 0.5, bottom: 2.4, left: 6, right: 2}}}]); grupo.push(i); }
+  });
   doc.autoTable({
     startY: 30, head: [["Vence", "Proveedor", "Concepto y notas", "Monto", "Estado"]],
-    body: lista.map(p => [venTxt(p), provTxt(p), conTxt(p), montoTxt(p), estTx(p)]),
+    body: cuerpo,
     styles: {fontSize: 8.5, cellPadding: 1.8, overflow: "linebreak", valign: "top"},
     columnStyles: {0: {cellWidth: 22}, 1: {cellWidth: 40, fontStyle: "bold"}, 2: {cellWidth: "auto"}, 3: {cellWidth: 26, halign: "right"}, 4: {cellWidth: 28}},
     headStyles: {fillColor: [40, 36, 32], textColor: 255, fontStyle: "bold"},
-    alternateRowStyles: {fillColor: [246, 244, 240]}, margin: {left: 14, right: 14},
-    didParseCell: d => { if (d.section === "body" && d.column.index === 0 && /vencido/.test(d.cell.raw)) d.cell.styles.textColor = [170, 30, 30]; },
+    margin: {left: 14, right: 14},
+    didParseCell: d => { if (d.section !== "body") return; if (grupo[d.row.index] % 2) d.cell.styles.fillColor = [246, 244, 240]; if (d.column.index === 0 && typeof d.cell.raw === "string" && /vencido/.test(d.cell.raw)) d.cell.styles.textColor = [170, 30, 30]; },
     didDrawPage: d => { doc.setFontSize(8); doc.setTextColor(140); doc.text("Toro Negro · Pagos y vencimientos", 14, H - 8); doc.text("Página " + doc.internal.getNumberOfPages(), W - 14, H - 8, {align: "right"}); doc.setTextColor(0); }
   });
   // totales de lo que sale en la lista: lo que falta pagar y, si hay pagados, lo pagado
@@ -1338,12 +1348,53 @@ function vPagosFecha() {
   }
   return plegCard("pagoFecha", "Pagos hechos por fecha", false) + cont + `</div>`;
 }
+function pagoDetalle(p) {
+  const fs = formasDe(p);
+  const filas = [["Proveedor", (p.proveedor || "") + (p.tipo ? " · " + p.tipo : "")], ["Concepto", p.concepto], ["Monto", p.monto == null ? "a definir" : money(p.monto, p.moneda) + (fs.length && p.estado !== "Pagado" ? " · falta " + money(restante(p), p.moneda) : "")],
+    ["Vencimiento", p.vencimiento ? fmtD(p.vencimiento) : "Sin fecha"], ["Se repite", p.repetir === "mensual" ? "Todos los meses" : ""],
+    ["Estado", p.estado === "Pagado" ? "Pagado" + (p.fechaPago ? " el " + fmtD(p.fechaPago) : "") + (p.pagadoDesde ? " · " + desdeLbl(p.pagadoDesde) : "") : "Pendiente"],
+    ["Formas de pago", fs.map(f => `${f.hecha ? "Hecha" : "Pendiente"}: ${f.tipo || ""}${f.desde ? " (" + desdeLbl(f.desde) + ")" : ""} ${money(f.monto, p.moneda)}${f.fecha ? " · " + fmtD(f.fecha) : ""}`).join("\n")], ["Notas", p.notas]].filter(([, v]) => v);
+  return `<tr class="pgDet"><td colspan="4"><dl>${filas.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+    ${p.notasTema ? `<div class="notaTema"><strong>Notas del tema</strong><br>${esc(p.notasTema)}</div>` : `<div class="muted small" style="margin-top:8px">Sin notas del tema todavía.</div>`}
+    <div class="btns" style="margin-top:8px"><button class="b small" type="button" data-act="pdfPrev" data-id="${p.id}">${p.notasTema ? "Editar notas" : "Escribir notas"}</button></div></td></tr>`;
+}
+const pagosLista = () => S.pagos.filter(p => ui.pagosEstado === "todos" || (ui.pagosEstado === "pagado" ? p.estado === "Pagado" : p.estado !== "Pagado"))
+  .sort((a, b) => (a.vencimiento || "9999") < (b.vencimiento || "9999") ? -1 : (a.vencimiento || "9999") > (b.vencimiento || "9999") ? 1 : (b.monto || 0) - (a.monto || 0));
+const notaVal = p => ui.notaDraft[p.id] ?? p.notasTema ?? "";
+function vPagosPrev() {
+  const list = pagosLista(), puede = niv("pagos") >= 3, conNota = list.filter(p => notaVal(p).trim()).length;
+  const btns = `<div class="btns" style="margin:0"><button class="b primary" type="button" data-act="pdfPagos" ${list.length ? "" : "disabled"}>Descargar PDF</button><button class="b" type="button" data-act="pdfPrevCerrar">Volver a pagos</button></div>`;
+  return `<div class="card">
+    <div class="toolbar"><h3 style="margin:0">Notas y PDF de pagos</h3>${btns}</div>
+    <p class="muted small" style="margin:8px 0">Escribí abajo de cada pago lo que sepas del tema. Las notas quedan guardadas en el pago (se guardan solas al salir del cuadro) y salen en el PDF abajo de su línea. ${puede ? "" : "<strong>Para escribir notas necesitás permiso de editor en Pagos.</strong>"}</p>
+    <div class="btns" style="align-items:center;gap:8px 14px"><label class="fl" style="margin:0;flex-direction:row;align-items:center;gap:8px">Lista<select id="pgEst" aria-label="Estado" style="width:auto">${[["pendiente","Pendientes"],["pagado","Pagados"],["todos","Todos"]].map(([k,l]) => `<option value="${k}" ${ui.pagosEstado === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label style="display:flex;align-items:center;gap:6px;font-size:14px"><input type="checkbox" id="pdfConNotas" style="width:auto" ${ui.pdfConNotas ? "checked" : ""}> Poner las notas en el PDF</label>
+      <span class="muted small">${list.length} ${list.length === 1 ? "pago" : "pagos"} · ${conNota} con notas</span></div>
+    ${list.length ? list.map(p => `<div class="pnota" id="pn_${p.id}">
+      <div class="pnHead"><div>${p.estado === "Pagado" ? `<span class="pill good">Pagado</span>` : vencPill(p.vencimiento)} <strong>${esc(p.proveedor)}</strong>${p.concepto ? ` <span class="muted small">· ${esc(corto(p.concepto, 70))}</span>` : ""}</div><div><strong>${p.monto == null ? '<span class="pill warn">a definir</span>' : money(p.monto, p.moneda)}</strong>${formasDe(p).length && p.estado !== "Pagado" ? ` <span class="muted small">falta ${money(restante(p), p.moneda)}</span>` : ""}</div></div>
+      <textarea id="nt_${p.id}" data-nota="${p.id}" rows="${Math.min(8, Math.max(2, notaVal(p).split("\n").length + 1))}" placeholder="Notas sobre este pago…" ${puede ? "" : "disabled"}>${esc(notaVal(p))}</textarea>
+      <div class="muted small" id="ns_${p.id}" style="min-height:1.2em">${ui.notaDraft[p.id] != null ? "Sin guardar" : ""}</div></div>`).join("") : `<div class="empty">No hay pagos en esta lista.</div>`}
+    ${list.length > 4 ? `<div class="toolbar" style="margin-top:12px"><span></span>${btns}</div>` : ""}
+  </div>`;
+}
+async function guardarNota(id) {
+  const txt = ui.notaDraft[id]; if (txt == null) return true;
+  const p = S.pagos.find(x => x.id === id); if (!p) { delete ui.notaDraft[id]; return true; }
+  const st = document.getElementById("ns_" + id);
+  if ((p.notasTema || "") === txt.trim()) { delete ui.notaDraft[id]; if (st) st.textContent = ""; return true; }
+  if (st) st.textContent = "Guardando…";
+  const ok = await patch("pagos", id, {notasTema: txt.trim()});
+  if (ok) { delete ui.notaDraft[id]; const s2 = document.getElementById("ns_" + id); if (s2) s2.textContent = "Guardado"; }
+  else if (st) st.textContent = "No se pudo guardar";
+  return ok;
+}
+const guardarNotas = async () => { let ok = true; for (const id of Object.keys(ui.notaDraft)) ok = (await guardarNota(id)) && ok; return ok; };
 function vPagos() {
+  if (ui.pdfPrev) return vPagosPrev();
   const e = S.pagos.find(p => p.id === ui.editing.pago) || {};
   if (ui.formasFor !== (ui.editing.pago || "nuevo")) { ui.formasFor = ui.editing.pago || "nuevo"; ui.formasDraft = formasDe(e).map(f => ({...f})); }
   const fd = ui.formasDraft || [];
-  const list = S.pagos.filter(p => ui.pagosEstado === "todos" || (ui.pagosEstado === "pagado" ? p.estado === "Pagado" : p.estado !== "Pagado"))
-    .sort((a, b) => (a.vencimiento || "9999") < (b.vencimiento || "9999") ? -1 : (a.vencimiento || "9999") > (b.vencimiento || "9999") ? 1 : (b.monto || 0) - (a.monto || 0));
+  const list = pagosLista();
   const pend = S.pagos.filter(p => p.estado !== "Pagado");
   const tP = pend.filter(p => p.moneda !== "US$").reduce((s, p) => s + restante(p), 0);
   const tU = pend.filter(p => p.moneda === "US$").reduce((s, p) => s + restante(p), 0);
@@ -1377,14 +1428,15 @@ function vPagos() {
         <div id="fpSuma" class="small" style="margin:4px 0 8px">${fpSumaTxt(fd, e.monto ?? null, e.moneda || "$")}</div>
         <div class="btns"><button class="b small" type="button" data-act="fpAdd">+ Agregar forma de pago</button></div></div>
       <label class="fl wide">Notas<input id="pg_not" name="notas" value="${esc(e.notas || "")}"></label>
+      <label class="fl wide">Notas del tema <span class="muted small">(lo que vas sabiendo de este pago; sale abajo de su línea en el PDF)</span><textarea id="pg_notTema" name="notasTema" rows="3">${esc(e.notasTema || "")}</textarea></label>
       <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Agregar"}</button>${e.id && (e.estado === "Pagado" || formasDe(e).some(f => f.hecha)) ? `<button class="b" type="button" data-act="compPago" data-id="${e.id}">Comprobante (PDF)</button>` : ""}${e.id ? `<button class="b" type="button" data-act="cancelPago">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delPago" data-id="${e.id}">Borrar</button>` : ""}</div>
       ${avisoBorrar("pago", e.id)}
     </form>
   </div>
   ${vPagosFecha()}
   <div class="card">
-    <div class="toolbar"><h3 style="margin:0">Pagos</h3><div class="btns" style="margin:0"><select id="pgEst" aria-label="Estado">${[["pendiente","Pendientes"],["pagado","Pagados"],["todos","Todos"]].map(([k,l]) => `<option value="${k}" ${ui.pagosEstado === k ? "selected" : ""}>${l}</option>`).join("")}</select><button class="b small" type="button" data-act="pdfPagos" ${list.length ? "" : "disabled"}>Descargar PDF</button></div></div>
-    ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Vence</th><th>Proveedor</th><th class="n">Monto</th><th></th></tr></thead><tbody>${filasPagos(list, p => `<tr class="click" data-act="editPago" data-id="${p.id}"><td>${p.estado === "Pagado" ? `<span class="pill good">Pagado</span>` : vencPill(p.vencimiento)}</td><td>${esc(p.proveedor)} <span class="muted small">· ${esc(p.tipo || "")}${p.repetir === "mensual" ? " · todos los meses" : ""}</span><div class="muted small">${esc([p.concepto, p.notas].filter(Boolean).join(" · "))}</div>${formasDe(p).length ? `<div class="small">${esc(formasTxt(p))}</div>` : ""}</td><td class="n">${p.monto == null ? '<span class="pill warn">a definir</span>' : money(p.monto, p.moneda)}${formasDe(p).length && p.estado !== "Pagado" ? `<div class="muted small">falta ${money(restante(p), p.moneda)}</div>` : ""}</td><td class="n">${p.estado !== "Pagado" && formasDe(p).length ? (formasDe(p).filter(f => !f.hecha).length === 1 ? `<div class="btns" style="justify-content:flex-end"><button class="b small" type="button" data-act="formaHecha" data-id="${p.id}" ${roOnly(3)}>Marcar pagado</button><button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver formas</button></div>` : `<button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver formas</button>`) : p.estado !== "Pagado" ? (ui.pagando === p.id ? `<div class="small muted" style="margin-bottom:4px">¿De dónde sale la plata?</div><div class="btns" style="justify-content:flex-end"><button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="Fondo de dueños">Fondo de dueños</button><button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="Retiros de caja">Retiros de caja</button>${desdes().slice(2).map(x => `<button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="${esc(x)}">${esc(desdeLbl(x))}</button>`).join("")}<button class="b small" data-act="editPago" data-id="${p.id}" data-nuevo="1">+ Otra forma…</button><button class="b small" data-act="pagarCancel">Cancelar</button></div>` : `<button class="b small" data-act="pagar" data-id="${p.id}" ${roOnly(3)} ${p.monto == null ? "disabled title=\"Primero poné el monto\"" : ""}>Marcar pagado</button>`) : `<span class="muted small">${esc(p.pagadoDesde ? desdeLbl(p.pagadoDesde) : "")}${p.fechaPago ? "<br>" + fmtD(p.fechaPago) : ""}</span><div class="btns" style="justify-content:flex-end"><button class="b small" type="button" data-act="compPago" data-id="${p.id}">Comprobante</button><button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver / editar</button></div>`}</td></tr>`)}</tbody></table></div>` : `<div class="empty">No hay pagos en esta lista.</div>`}
+    <div class="toolbar"><h3 style="margin:0">Pagos</h3><div class="btns" style="margin:0"><select id="pgEst" aria-label="Estado">${[["pendiente","Pendientes"],["pagado","Pagados"],["todos","Todos"]].map(([k,l]) => `<option value="${k}" ${ui.pagosEstado === k ? "selected" : ""}>${l}</option>`).join("")}</select><button class="b small" type="button" data-act="pgDetTodos" ${list.length ? "" : "disabled"}>${list.length && list.every(p => ui.pgDet.has(p.id)) ? "Ocultar detalles" : "Mostrar detalles"}</button><button class="b small" type="button" data-act="pdfPrev" ${list.length ? "" : "disabled"}>Notas y PDF</button></div></div>
+    ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Vence</th><th>Proveedor</th><th class="n">Monto</th><th></th></tr></thead><tbody>${filasPagos(list, p => `<tr class="click" data-act="editPago" data-id="${p.id}"><td style="white-space:nowrap"><button class="flecha" type="button" data-act="pgDet" data-id="${p.id}" aria-expanded="${ui.pgDet.has(p.id)}" aria-label="${ui.pgDet.has(p.id) ? "Ocultar" : "Ver"} detalle" title="${ui.pgDet.has(p.id) ? "Ocultar" : "Ver"} detalle">${ui.pgDet.has(p.id) ? "▾" : "▸"}</button>${p.estado === "Pagado" ? `<span class="pill good">Pagado</span>` : vencPill(p.vencimiento)}</td><td>${esc(p.proveedor)}${p.notasTema ? ` <span class="pill mute" title="Tiene notas del tema">nota</span>` : ""} <span class="muted small">· ${esc(p.tipo || "")}${p.repetir === "mensual" ? " · todos los meses" : ""}</span><div class="muted small">${esc([p.concepto, p.notas].filter(Boolean).join(" · "))}</div>${formasDe(p).length ? `<div class="small">${esc(formasTxt(p))}</div>` : ""}</td><td class="n">${p.monto == null ? '<span class="pill warn">a definir</span>' : money(p.monto, p.moneda)}${formasDe(p).length && p.estado !== "Pagado" ? `<div class="muted small">falta ${money(restante(p), p.moneda)}</div>` : ""}</td><td class="n">${p.estado !== "Pagado" && formasDe(p).length ? (formasDe(p).filter(f => !f.hecha).length === 1 ? `<div class="btns" style="justify-content:flex-end"><button class="b small" type="button" data-act="formaHecha" data-id="${p.id}" ${roOnly(3)}>Marcar pagado</button><button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver formas</button></div>` : `<button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver formas</button>`) : p.estado !== "Pagado" ? (ui.pagando === p.id ? `<div class="small muted" style="margin-bottom:4px">¿De dónde sale la plata?</div><div class="btns" style="justify-content:flex-end"><button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="Fondo de dueños">Fondo de dueños</button><button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="Retiros de caja">Retiros de caja</button>${desdes().slice(2).map(x => `<button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="${esc(x)}">${esc(desdeLbl(x))}</button>`).join("")}<button class="b small" data-act="editPago" data-id="${p.id}" data-nuevo="1">+ Otra forma…</button><button class="b small" data-act="pagarCancel">Cancelar</button></div>` : `<button class="b small" data-act="pagar" data-id="${p.id}" ${roOnly(3)} ${p.monto == null ? "disabled title=\"Primero poné el monto\"" : ""}>Marcar pagado</button>`) : `<span class="muted small">${esc(p.pagadoDesde ? desdeLbl(p.pagadoDesde) : "")}${p.fechaPago ? "<br>" + fmtD(p.fechaPago) : ""}</span><div class="btns" style="justify-content:flex-end"><button class="b small" type="button" data-act="compPago" data-id="${p.id}">Comprobante</button><button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver / editar</button></div>`}</td></tr>${ui.pgDet.has(p.id) ? pagoDetalle(p) : ""}`)}</tbody></table></div>` : `<div class="empty">No hay pagos en esta lista.</div>`}
   </div>`;
 }
 
@@ -1492,7 +1544,7 @@ function vAjustes() {
 /* ---------- eventos ---------- */
 document.addEventListener("click", async ev => {
   const tb = ev.target.closest("[data-tab]");
-  if (tb) { tab = tb.dataset.tab; ui.editing = {}; render(); window.scrollTo(0, 0); return; }
+  if (tb) { if (Object.keys(ui.notaDraft).length) guardarNotas(); tab = tb.dataset.tab; ui.editing = {}; ui.pdfPrev = false; render(); window.scrollTo(0, 0); return; }
   const el = ev.target.closest("[data-act]"); if (!el) return;
   const id = el.dataset.id, act = el.dataset.act;
   const conf = async (fn) => { if (el.dataset.confirm) { await fn(); } else { el.dataset.confirm = "1"; el.textContent = "¿Seguro? Tocá de nuevo"; setTimeout(() => { if (el.isConnected) { delete el.dataset.confirm; el.textContent = "Borrar"; } }, 3000); } };
@@ -1551,7 +1603,11 @@ document.addEventListener("click", async ev => {
     case "editTema": ui.editing = {tema: id}; render(); window.scrollTo(0, 0); break;
     case "cancelTema": ui.editing = {}; render(); break;
     case "pdfTemas": descargarPdfTemas(); break;
-    case "pdfPagos": descargarPdfPagos(); break;
+    case "pdfPagos": if (!(await guardarNotas())) { toast("Hay notas sin guardar, probá de nuevo"); break; } descargarPdfPagos(); break;
+    case "pdfPrev": { ev.stopPropagation?.(); ui.pdfPrev = true; ui.editing = {}; render(); const t = id && document.getElementById("nt_" + id); if (t) { t.scrollIntoView({block: "center"}); if (!t.disabled) t.focus(); } else window.scrollTo(0, 0); break; }
+    case "pdfPrevCerrar": await guardarNotas(); ui.pdfPrev = false; render(); window.scrollTo(0, 0); break;
+    case "pgDet": ev.stopPropagation?.(); ui.pgDet.has(id) ? ui.pgDet.delete(id) : ui.pgDet.add(id); render(); break;
+    case "pgDetTodos": { const l = pagosLista(); if (l.every(p => ui.pgDet.has(p.id))) { ui.pgDet.clear(); ui.gruposAbiertos.clear(); } else { l.forEach(p => { ui.pgDet.add(p.id); if (p.estado !== "Pagado") ui.gruposAbiertos.add(norm(p.proveedor) + "|" + (p.moneda || "$")); }); } render(); break; }
     case "delTema": conf(async () => { await remove("temas", id); ui.editing = {}; }); break;
     case "resolverTema": ev.stopPropagation?.(); await patch("temas", id, {estado: "Resuelto", resueltoFecha: today()}); break;
     case "reabrirTema": ev.stopPropagation?.(); await patch("temas", id, {estado: "Abierto", resueltoFecha: null}); break;
@@ -1705,7 +1761,7 @@ document.addEventListener("submit", async ev => {
     if (formas.length) { const totF = numIn(d.monto); const todas = formas.every(f => f.hecha) && (totF == null || sumaFormas(formas) >= totF - 0.005); d.estado = todas ? "Pagado" : "Pendiente"; d.pagadoDesde = todas ? "Varias formas" : ""; d.fechaPago = todas ? formas.map(f => f.fecha || today()).sort().pop() : ""; }
     const pagado = d.estado === "Pagado";
     if (pagado && d.pagadoDesde === "__nuevo") { d.pagadoDesde = (d.desdeNuevo || "").trim(); if (!d.pagadoDesde) { toast("Escribí el nombre de la forma de pago"); return; } }
-    const rec = {proveedor: d.proveedor.trim(), tipo: d.tipo, concepto: d.concepto.trim(), monto: numIn(d.monto), moneda: d.moneda, vencimiento: d.vencimiento || null, estado: d.estado, notas: d.notas.trim(), fechaPago: pagado ? (d.fechaPago || today()) : null, pagadoDesde: pagado ? d.pagadoDesde : null, formas, repetir: d.repetir || null};
+    const rec = {proveedor: d.proveedor.trim(), tipo: d.tipo, concepto: d.concepto.trim(), monto: numIn(d.monto), moneda: d.moneda, vencimiento: d.vencimiento || null, estado: d.estado, notas: d.notas.trim(), notasTema: (d.notasTema || "").trim(), fechaPago: pagado ? (d.fechaPago || today()) : null, pagadoDesde: pagado ? d.pagadoDesde : null, formas, repetir: d.repetir || null};
     if (formas.length) { const px = proxForma(rec); if (px?.fecha) rec.vencimiento = px.fecha; }
     if (pagado && rec.monto == null) { toast("Poné el monto para marcarlo pagado"); return; }
     const old = S.pagos.find(x => x.id === ui.editing.pago);
@@ -1730,6 +1786,7 @@ document.addEventListener("submit", async ev => {
 });
 const cobroCampo = t => { if (!t.dataset || !t.dataset.cb) return; const c = cobroEstado(); c[t.dataset.cb] = t.type === "checkbox" ? t.checked : t.value; if (["pMay", "pNin", "moneda"].includes(t.dataset.cb)) { try { localStorage.setItem("tn_cobro_precios", JSON.stringify({pMay: c.pMay, pNin: c.pNin, moneda: c.moneda})); } catch (_) {} } cobroRefresh(); };
 document.addEventListener("input", ev => cobroCampo(ev.target));
+document.addEventListener("input", ev => { const t = ev.target; if (t.dataset && t.dataset.nota) { ui.notaDraft[t.dataset.nota] = t.value; const st = document.getElementById("ns_" + t.dataset.nota); if (st) st.textContent = "Sin guardar"; } });
 document.addEventListener("change", ev => { if (ev.target.id === "cb_moneda") cobroCampo(ev.target); });
 document.addEventListener("input", ev => { const t = ev.target; if ((t.dataset && t.dataset.fp === "monto") || t.id === "pg_monto") { if ($("#fpSuma")) fpRefresh(); } });
 window.addEventListener("beforeunload", ev => { if (Object.keys(ui.propDraft).length) { ev.preventDefault(); ev.returnValue = ""; } });
@@ -1747,7 +1804,9 @@ document.addEventListener("change", async ev => {
   else if (t.id === "perEst") { ui.personalEstado = t.value; render(); }
   else if (t.id === "perSec") { ui.personalSector = t.value; render(); }
   else if (t.id === "perOcultar") { ui.ocultarSueldos = t.checked; render(); }
-  else if (t.id === "pgEst") { ui.pagosEstado = t.value; render(); }
+  else if (t.id === "pgEst") { await guardarNotas(); ui.pagosEstado = t.value; render(); }
+  else if (t.id === "pdfConNotas") { ui.pdfConNotas = t.checked; }
+  else if (t.dataset.nota) { await guardarNota(t.dataset.nota); }
   else if (t.id === "pfDesde" || t.id === "pfHasta") { ui.pagoFecha = {...(ui.pagoFecha || {}), [t.id === "pfDesde" ? "desde" : "hasta"]: t.value}; render(); }
   else if (t.id === "temasEst") { ui.temasEstado = t.value; render(); }
   else if (t.id === "semPick" && t.value) { ui.semana = monday(t.value); render(); }
