@@ -188,7 +188,7 @@ function semanaPropina(lunes) {
   return {dias: rows, total, acred, entrega: nextMonday(acred)};
 }
 const PDF_CAMPOS = [
-  ["nombre", "Nombre", null], ["sector", "Sector", null], ["cargo", "Cargo", null], ["alta", "Ingreso", null], ["baja", "Baja", null],
+  ["nombre", "Nombre", null], ["sector", "Sector", null], ["cargo", "Cargo", null], ["alta", "Ingreso", null], ["fechaAltaBps", "Alta BPS", null], ["baja", "Baja", null],
   ["horario", "Horario", null], ["laudo", "Laudo", null], ["contrato", "Contrato", null],
   ["nacimiento", "Nacimiento", "documentos"], ["documento", "Cédula", "documentos"], ["telefono", "Teléfono", "documentos"],
   ["email", "Email", "contacto"], ["domicilio", "Dirección", "contacto"], ["emergencia", "Emergencia", "contacto"],
@@ -196,7 +196,7 @@ const PDF_CAMPOS = [
   ["sueldoLiquido", "Sueldo líquido", "sueldos"], ["sueldoNominal", "Sueldo nominal", "sueldos"],
   ["carneSalud", "Carné de salud", null], ["carneManipulador", "Carné manipulador", null], ["notas", "Notas", null]];
 const pdfValor = (p, k) => {
-  if (["alta", "baja", "nacimiento", "carneSalud", "carneManipulador"].includes(k)) return p[k] ? fmtD(p[k]) : "";
+  if (["alta", "fechaAltaBps", "baja", "nacimiento", "carneSalud", "carneManipulador"].includes(k)) return p[k] ? fmtD(p[k]) : "";
   if (k === "sector") return p.sector === "Sala" ? "Salón" : (p.sector || "");
   if (k === "laudo") return p.laudo ? "Sí" : "No";
   if (k === "emergencia") return [p.emergenciaNombre, p.emergenciaTel].filter(Boolean).join(" · ");
@@ -1104,6 +1104,7 @@ function vPersonal() {
       <label class="fl">Sector<select id="pe_sec" name="sector">${opts([...new Set(["Cocina","Postres","Sala","Barra","Limpieza","Caja","Administración","Otros", ...(p.sector ? [p.sector] : [])])], p.sector || "Cocina")}</select></label>
       <label class="fl">Cargo<input id="pe_car" name="cargo" value="${esc(p.cargo || "")}"></label>
       <label class="fl">Fecha de ingreso<input id="pe_alta" name="alta" type="date" required value="${esc(p.alta || (p.id ? "" : today()))}"></label>
+      <label class="fl">Fecha de alta BPS<input id="pe_abps" name="fechaAltaBps" type="date" value="${esc(p.fechaAltaBps || "")}"></label>
       ${p.baja ? `<label class="fl">Fecha de baja<input id="pe_baja" name="baja" type="date" value="${esc(p.baja)}"></label>
       <label class="fl">Motivo de la baja<input id="pe_bmot" name="bajaMotivo" value="${esc(p.bajaMotivo || "")}"></label>` : ""}
       ${priv("sueldos") ? `<label class="fl">Sueldo líquido ($)<input id="pe_liq" name="sueldoLiquido" inputmode="decimal" value="${p.sueldoLiquido ?? ""}" placeholder="${p.laudo ? "Laudo" : ""}"></label>
@@ -1144,7 +1145,7 @@ function vPersonal() {
     ${bloque("Datos personales", [fila("Nombre", ped(nombrePila(p))), fila("Apellido", ped(p.apellido) || (nombrePila(p) === p.nombre ? `<span class="muted small">Sin separar (tocá Editar)</span>` : "")),
       ...(priv("documentos") ? [fila("Cédula", ped(p.documento)), fila("Nacimiento", p.nacimiento ? fmtD(p.nacimiento) + ` <span class="muted small">(${edadTxt(p.nacimiento)})</span>` : ""), fila("Teléfono", ped(p.telefono))] : []),
       ...(priv("contacto") ? [fila("Email", ped(p.email)), fila("Dirección", ped(p.domicilio)), fila("Emergencia", ped([p.emergenciaNombre, p.emergenciaTel].filter(Boolean).join(" · ")))] : [])])}
-    ${bloque("Trabajo", [fila("Sector", ped(p.sector === "Sala" ? "Salón" : p.sector)), fila("Cargo", ped(p.cargo)), fila("Ingreso", p.alta ? fmtD(p.alta) + ` <span class="muted small">(${antigTxt(p.alta, p.baja && p.baja < today() ? p.baja : null)})</span>` : ""),
+    ${bloque("Trabajo", [fila("Sector", ped(p.sector === "Sala" ? "Salón" : p.sector)), fila("Cargo", ped(p.cargo)), fila("Ingreso", p.alta ? fmtD(p.alta) + ` <span class="muted small">(${antigTxt(p.alta, p.baja && p.baja < today() ? p.baja : null)})</span>` : ""), fila("Alta BPS", p.fechaAltaBps ? fmtD(p.fechaAltaBps) : `<span class="muted small">Sin cargar</span>`),
       p.baja ? fila("Baja", fmtD(p.baja) + (p.bajaMotivo ? " · " + esc(p.bajaMotivo) : "")) : "", fila("Horario", ped(p.horario)), fila("Laudo", p.laudo ? "Cobra por laudo" : "No"), fila("Contrato", p.contrato === "Sí" ? "Firmado" : p.contrato === "No" ? `<span class="pill warn">Sin firmar</span>` : ""),
       fila("BPS", [p.alta ? bpsTxt(p.altaBps, p.altaBpsPor, "Alta") : "", p.baja ? bpsTxt(p.bajaBps, p.bajaBpsPor, "Baja") : ""].filter(Boolean).join("<br>"))])}
     ${priv("sueldos") || priv("cuentas") ? bloque("Sueldo y banco", [...(priv("sueldos") ? [fila("Líquido", p.sueldoLiquido ? pesos(p.sueldoLiquido) : p.laudo ? "Laudo" : ""), fila("Nominal", p.sueldoNominal ? pesos(p.sueldoNominal) : "")] : []),
@@ -1625,7 +1626,7 @@ document.addEventListener("submit", async ev => {
     if (await patch("personal", per.id, {baja: d.fecha, bajaMotivo: d.motivo.trim(), bajaBps: null, bajaBpsPor: null})) { toast(per.nombre + " quedó dada de baja"); ui.bajaAbierta = null; render(); }
   } else if (f.id === "fPer") {
     const apellido = (d.apellido || "").trim();
-    const rec = {nombre: [d.nombre.trim(), apellido].filter(Boolean).join(" "), apellido: apellido || null, carneSalud: d.carneSalud || null, carneManipulador: d.carneManipulador || null, sector: d.sector, cargo: d.cargo.trim(), alta: d.alta || null, laudo: d.laudo === "Sí", horario: d.horario.trim(), contrato: d.contrato, notas: d.notas.trim()};
+    const rec = {nombre: [d.nombre.trim(), apellido].filter(Boolean).join(" "), apellido: apellido || null, carneSalud: d.carneSalud || null, carneManipulador: d.carneManipulador || null, sector: d.sector, cargo: d.cargo.trim(), alta: d.alta || null, fechaAltaBps: d.fechaAltaBps || null, laudo: d.laudo === "Sí", horario: d.horario.trim(), contrato: d.contrato, notas: d.notas.trim()};
     if ("baja" in d) { rec.baja = d.baja || null; rec.bajaMotivo = (d.bajaMotivo || "").trim(); }
     if (!rec.alta) { toast("Poné la fecha de ingreso"); return; }
     if (!rec.nombre) { toast("Poné el nombre"); return; }
