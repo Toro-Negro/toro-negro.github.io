@@ -91,7 +91,7 @@ tr.click:hover td{background:var(--surface-2)}
 .card.plegada{padding-top:10px;padding-bottom:10px}.card.plegada .plegable{margin:0}.plegable:focus-visible{outline:2px solid var(--acc,#d4561e);outline-offset:4px;border-radius:4px}
 .ficha .bloques{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:12px}
 .ficha .bloque{border:1px solid var(--line,#e5e2dc);border-radius:10px;padding:10px 12px;min-width:0}
-.ficha .bloque h3{margin:0 0 8px}.ficha dl{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;margin:0}
+.ficha .bloque h3{margin:0 0 8px}.provCta{white-space:pre-line}.provBox{margin:2px 0 0;padding:8px 10px;border-left:3px solid var(--acc, #c76b2a);background:var(--soft, rgba(127,127,127,.06));border-radius:6px;font-size:13px}.ficha dl{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;margin:0}
 .ficha dt{color:var(--mute,#7a746c);font-size:.85em;padding-top:1px}.ficha dd .pill{white-space:normal;display:inline-block}.ficha dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .verNotas{all:unset;cursor:pointer;color:var(--accent);font-weight:600;font-size:13px;border-radius:6px;padding:1px 4px;margin-left:-4px}.verNotas:hover{background:var(--soft, rgba(127,127,127,.12))}.verNotas:focus-visible{outline:2px solid var(--accent)}
 .pgLinea{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
@@ -154,14 +154,14 @@ let toastT;
 const toast = msg => { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2200); };
 
 /* ---------- estado ---------- */
-const COLS = ["personal","personalPrivado","movimientos","adelantos","cajaFuerte","arqueos","propinas","semanasPropina","propinasEfectivo","pagos","pendientesDrive","temas","cobros","liquidaciones"];
+const COLS = ["personal","personalPrivado","movimientos","adelantos","cajaFuerte","arqueos","propinas","semanasPropina","propinasEfectivo","pagos","pendientesDrive","temas","cobros","liquidaciones","proveedores"];
 const S = {cfg: {cotizacion: 41, diasAcreditacion: 15}, ready: {}, canWrite: true};
 COLS.forEach(c => S[c] = []);
 let db = null, dl = true;
 let tab = "resumen";
-const ui = {editing: {}, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null};
+const ui = {editing: {}, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, provQ: "", provSel: null, provEditar: false};
 
-const TABS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retiros de caja"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
+const TABS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retiros de caja"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["proveedores","Proveedores"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
 
 /* ---------- cálculos ---------- */
 const enPesos = (monto, moneda, cot) => moneda === "US$" ? (monto || 0) * (cot || S.cfg.cotizacion) : (monto || 0);
@@ -521,7 +521,7 @@ function renderTabs() {
 }
 function render() {
   renderTabs();
-  const views = {resumen: vResumen, caja: vCaja, fuerte: vFuerte, adelantos: vAdelantos, propinas: vPropinas, personal: vPersonal, bajas: vBajas, pagos: vPagos, cobros: vCobros, temas: vTemas, ajustes: vAjustes, usuarios: vUsuarios};
+  const views = {resumen: vResumen, caja: vCaja, fuerte: vFuerte, adelantos: vAdelantos, propinas: vPropinas, personal: vPersonal, bajas: vBajas, pagos: vPagos, proveedores: vProveedores, cobros: vCobros, temas: vTemas, ajustes: vAjustes, usuarios: vUsuarios};
   if (!S.perfil) return;
   const active = document.activeElement; const keepId = active && active.id;
   $("#main").innerHTML = views[tab]();
@@ -538,6 +538,7 @@ function nivelDe(perfil, sec) {
   if (perfil.rol === "admin") return 3;
   if (sec === "ajustes" || sec === "usuarios") return 0;
   if (sec === "bajas") return privDe(perfil, "sueldos") ? nivelDe(perfil, "personal") : 0;
+  if (sec === "proveedores") return nivelDe(perfil, "pagos");
   const secs = perfil.permisos?.secciones;
   if (secs && typeof secs === "object") return NIV[secs[sec]] ?? 0;
   return perfil.rol === "carga" ? 3 : perfil.rol === "lectura" ? 1 : 0;
@@ -1484,6 +1485,7 @@ function filaPago(p) {
     ["Monto", p.monto == null ? '<span class="pill warn">a definir</span>' : `<strong>${money(p.monto, p.moneda)}</strong>` + (fs.length && p.estado !== "Pagado" ? ` <span class="muted">· falta ${money(restante(p), p.moneda)}</span>` : "")],
     ["Vencimiento", (!p.vencimiento ? "Sin fecha" : p.estado !== "Pagado" ? vencPill(p.vencimiento) : fmtD(p.vencimiento)) + (p.repetir === "mensual" ? ' <span class="muted">· todos los meses</span>' : "")],
     ["Estado", p.estado === "Pagado" ? `<span class="pill good">Pagado</span>${p.fechaPago ? " el " + fmtD(p.fechaPago) : ""}${p.pagadoDesde ? " · " + esc(desdeLbl(p.pagadoDesde)) : ""}` : "Pendiente"],
+    ["Cuenta", provCtaHtml(p.proveedor)],
     ["Formas de pago", esc(fs.map(f => `${f.hecha ? "Hecha" : "Pendiente"}: ${f.tipo || ""}${f.desde ? " (" + desdeLbl(f.desde) + ")" : ""} ${money(f.monto, p.moneda)}${f.fecha ? " · " + fmtD(f.fecha) : ""}`).join("\n"))]
   ].filter(([, v]) => v);
   const hayN = (p.notas || "").trim(), hayT = (p.notasTema || "").trim() && ui.notaEdit !== p.id;
@@ -1538,7 +1540,8 @@ function vPagos() {
     ${e.estado === "Pagado" && !formasDe(e).length ? `<p class="muted small" style="margin:0 0 10px">Pagado el ${fmtD(e.fechaPago)} · ${esc(e.pagadoDesde ? desdeLbl(e.pagadoDesde) : "sin dato de dónde salió")}. Si cambiás el monto, la fecha o de dónde salió la plata, la app corrige el descuento solo.</p>` : ""}
     <form class="f" id="fPago">
       <label class="fl">Proveedor u organismo<input id="pg_prov" name="proveedor" list="dlProv" required value="${esc(e.proveedor || "")}"></label>
-      <datalist id="dlProv">${[...new Set(S.pagos.map(p => p.proveedor).filter(Boolean))].sort().map(n => `<option value="${esc(n)}">`).join("")}</datalist>
+      ${e.proveedor ? provBoxHtml(e.proveedor) : ""}
+      <datalist id="dlProv">${[...new Set([...S.pagos.map(p => p.proveedor), ...S.proveedores.map(p => p.nombre)].filter(Boolean))].sort().map(n => `<option value="${esc(n)}">`).join("")}</datalist>
       <label class="fl">Tipo<select id="pg_tipo" name="tipo">${opts(["Proveedor","Impuesto o BPS","Personal","Obra","Otro"], e.tipo || "Proveedor")}</select></label>
       <label class="fl wide">Concepto<input id="pg_con" name="concepto" value="${esc(e.concepto || "")}"></label>
       <label class="fl">Monto<input id="pg_monto" name="monto" inputmode="decimal" value="${e.monto ?? ""}" placeholder="Vacío si falta definir"></label>
@@ -1570,6 +1573,85 @@ function vPagos() {
       <div class="btns" style="margin:0"><button class="b small primary" type="button" data-act="pdfPagos">Guardar PDF</button><button class="b small" type="button" data-act="pdfPregCerrar">Cancelar</button></div></div>` : ""}
     ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"><table class="pgTabla"><tbody>${filasPagos(list, filaPago)}</tbody></table></div>` : `<div class="empty">No hay pagos en esta lista.</div>`}
   </div>`;
+}
+
+/* ---------- proveedores: ficha con RUT, contacto y cuenta para transferir (mismos permisos que Pagos) ---------- */
+const provDe = nombre => nombre ? (S.proveedores || []).find(p => norm(p.nombre) === norm(nombre)) : null;
+const provCtaTxt = v => [v.banco, v.cuenta, v.titular ? "Titular: " + v.titular : ""].map(x => (x || "").trim()).filter(Boolean).join("\n");
+const provCtaHtml = nombre => { const v = provDe(nombre); const t = v && provCtaTxt(v); return t ? `<span class="provCta">${esc(t)}</span>` : ""; };
+const provBoxHtml = nombre => { const v = provDe(nombre);
+  if (!v) return `<div class="provBox wide muted">Este proveedor todavía no tiene ficha en Proveedores. Se crea sola al guardar el pago.</div>`;
+  const l = [v.rut ? "RUT " + v.rut : "", v.nroCliente ? "Nº de cliente " + v.nroCliente : "", [v.contacto, v.telefono, v.email].filter(Boolean).join(" · ")].filter(Boolean);
+  const cta = provCtaTxt(v);
+  return `<div class="provBox wide"><strong>${esc(v.nombre)}</strong>${l.length ? `<div>${esc(l.join(" · "))}</div>` : ""}${cta ? `<div class="provCta"><b>Cuenta:</b> ${esc(cta)}</div>` : `<div class="muted">Sin cuenta cargada.</div>`}<div class="btns" style="margin-top:6px">${cta ? `<button class="b small" type="button" data-act="copiarCta" data-id="${esc(v.id)}">Copiar datos de la cuenta</button>` : ""}<button class="b small" type="button" data-act="verProv" data-id="${esc(v.id)}">Ver ficha</button></div></div>`; };
+const provSinFicha = () => { const vistos = new Set((S.proveedores || []).map(p => norm(p.nombre))), out = [];
+  S.pagos.forEach(p => { const k = norm(p.proveedor); if (!k || p.tipo === "Personal" || vistos.has(k)) return; vistos.add(k); out.push(p.proveedor.trim()); });
+  return out.sort((a, b) => a.localeCompare(b)); };
+const pagosDeProv = v => S.pagos.filter(p => norm(p.proveedor) === norm(v.nombre));
+const PROV_TIPOS = ["Proveedor", "Obra", "Impuesto o BPS", "Servicio", "Otro"];
+function vProveedores() {
+  const e = ui.provSel === "nuevo" ? {nombre: ui.provNuevoNom || ""} : (S.proveedores || []).find(p => p.id === ui.provSel);
+  const q = norm(ui.provQ);
+  const list = [...(S.proveedores || [])].sort((a, b) => a.nombre.localeCompare(b.nombre)).filter(p => !q || [p.nombre, p.rut, p.contacto, p.banco, p.cuenta, p.tipo, p.nroCliente].join(" ").toLowerCase().includes(q));
+  const sin = provSinFicha().filter(n => !q || n.toLowerCase().includes(q));
+  const debe = v => { const t = {}; pagosDeProv(v).filter(p => p.estado !== "Pagado").forEach(p => { const m = p.moneda === "US$" ? "US$" : "$"; t[m] = (t[m] || 0) + restante(p); }); return Object.entries(t).filter(([, x]) => x > 0).map(([m, x]) => money(x, m)).join(" + "); };
+  const fila = (k, v) => v ? `<dt>${k}</dt><dd>${v}</dd>` : "";
+  const bloque = (t, filas) => `<section class="bloque"><h3>${t}</h3>${filas.join("") ? `<dl>${filas.join("")}</dl>` : `<p class="muted small" style="margin:0">Sin datos cargados.</p>`}</section>`;
+  const form = v => `<div class="card"><h3>${v.id ? "Editar " + esc(v.nombre) : "Nuevo proveedor"}</h3>
+    <form class="f" id="fProv">
+      <label class="fl">Nombre<input id="pv_nom" name="nombre" required value="${esc(v.nombre || "")}"></label>
+      <label class="fl">Tipo<select id="pv_tipo" name="tipo">${opts([...new Set([...PROV_TIPOS, ...(v.tipo ? [v.tipo] : [])])], v.tipo || "Proveedor")}</select></label>
+      <label class="fl">RUT o documento<input id="pv_rut" name="rut" value="${esc(v.rut || "")}"></label>
+      <label class="fl">Nº de cliente o cuenta con ellos<input id="pv_cli" name="nroCliente" value="${esc(v.nroCliente || "")}"></label>
+      <label class="fl">Contacto<input id="pv_con" name="contacto" value="${esc(v.contacto || "")}" placeholder="Nombre de quien atiende"></label>
+      <label class="fl">Teléfono<input id="pv_tel" name="telefono" value="${esc(v.telefono || "")}"></label>
+      <label class="fl">Email<input id="pv_mail" name="email" type="email" value="${esc(v.email || "")}"></label>
+      <label class="fl">Banco<input id="pv_bco" name="banco" value="${esc(v.banco || "")}" placeholder="Ej.: BROU, Itaú, Prex"></label>
+      <label class="fl wide">Cuenta para transferir <span class="muted small">(número, tipo y moneda; si tiene en pesos y en dólares, una por renglón)</span><textarea id="pv_cta" name="cuenta" rows="${Math.max(2, (v.cuenta || "").split("\n").length + 1)}">${esc(v.cuenta || "")}</textarea></label>
+      <label class="fl">Titular de la cuenta<input id="pv_tit" name="titular" value="${esc(v.titular || "")}"></label>
+      <label class="fl wide">Notas<textarea id="pv_not" name="notas" rows="2">${esc(v.notas || "")}</textarea></label>
+      <div class="btns wide"><button class="b primary" type="submit" ${roOnly(v.id ? 3 : 2)}>${v.id ? "Guardar" : "Agregar proveedor"}</button><button class="b" type="button" data-act="${v.id ? "verProv" : "cerrarProv"}" data-id="${esc(v.id || "")}">Cancelar</button>${v.id ? `<button class="b danger" type="button" ${roOnly(3)} data-act="delProv" data-id="${esc(v.id)}">Borrar</button>` : ""}</div>
+      ${v.id ? `<p class="muted small wide" style="margin:0">Si le cambiás el nombre, se cambia también en sus pagos.</p>` : ""}
+    </form></div>`;
+  const ver = v => { const pg = sortBy(pagosDeProv(v), "vencimiento", -1), pend = pg.filter(p => p.estado !== "Pagado"), cta = provCtaTxt(v);
+    return `<div class="card ficha">
+    <div class="toolbar"><div><h2 style="margin:0">${esc(v.nombre)}</h2><div class="muted small" style="margin-top:2px">${esc(v.tipo || "")}${debe(v) ? ` · <span class="pill warn">Debemos ${debe(v)}</span>` : ""}</div></div>
+      <div class="btns">${cta ? `<button class="b" type="button" data-act="copiarCta" data-id="${esc(v.id)}">Copiar datos de la cuenta</button>` : ""}${niv("pagos") >= 3 ? `<button class="b primary" type="button" data-act="editarProv">Editar</button>` : ""}<button class="b" type="button" data-act="cerrarProv">Cerrar</button></div></div>
+    <div class="bloques">
+    ${bloque("Datos", [fila("Nombre", esc(v.nombre)), fila("Tipo", esc(v.tipo || "")), fila("RUT", esc(v.rut || "")), fila("Nº de cliente", esc(v.nroCliente || ""))])}
+    ${bloque("Contacto", [fila("Contacto", esc(v.contacto || "")), fila("Teléfono", esc(v.telefono || "")), fila("Email", esc(v.email || ""))])}
+    ${bloque("Cuenta para transferir", [fila("Banco", esc(v.banco || "")), fila("Cuenta", v.cuenta ? `<span class="provCta">${esc(v.cuenta)}</span>` : ""), fila("Titular", esc(v.titular || ""))])}
+    ${v.notas ? bloque("Notas", [`<dd style="grid-column:1/-1" class="provCta">${esc(v.notas)}</dd>`]) : ""}
+    </div>
+    <h3 style="margin:14px 0 6px">Pagos (${pend.length} ${pend.length === 1 ? "pendiente" : "pendientes"} de ${pg.length})</h3>
+    ${pg.length ? `<div class="tbl-wrap"><table><thead><tr><th>Vence</th><th>Concepto</th><th class="n">Monto</th><th>Estado</th></tr></thead><tbody>${pg.map(p => `<tr class="click" data-act="goPago" data-id="${esc(p.id)}"><td>${p.vencimiento ? (p.estado !== "Pagado" ? vencPill(p.vencimiento) : fmtD(p.vencimiento)) : "Sin fecha"}</td><td>${esc(corto(p.concepto || "", 60))}</td><td class="n">${p.monto == null ? "a definir" : money(p.monto, p.moneda)}</td><td>${p.estado === "Pagado" ? `<span class="pill good">Pagado</span>${p.fechaPago ? " " + fmtD(p.fechaPago) : ""}` : "Pendiente"}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No tiene pagos cargados.</div>`}
+    </div>`; };
+  return `
+  ${e ? (ui.provSel === "nuevo" || ui.provEditar ? form(e) : ver(e)) : ""}
+  <div class="card">
+    <div class="toolbar"><h3 style="margin:0">${(S.proveedores || []).length} proveedores</h3>
+      <div class="btns" style="flex:1;justify-content:flex-end"><input id="provQ" type="search" placeholder="Buscar nombre, RUT o cuenta" value="${esc(ui.provQ)}" aria-label="Buscar">${niv("pagos") >= 2 ? `<button class="b primary" type="button" data-act="nuevoProv">+ Nuevo proveedor</button>` : ""}</div></div>
+    ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Proveedor</th><th>RUT</th><th>Cuenta para transferir</th><th>Contacto</th><th class="n">Pendiente</th></tr></thead><tbody>${list.map(v => `<tr class="click" data-act="verProv" data-id="${esc(v.id)}"${ui.provSel === v.id ? ' style="background:var(--soft, rgba(0,0,0,.05))"' : ""}><td><strong>${esc(v.nombre)}</strong>${v.tipo ? `<div class="muted small">${esc(v.tipo)}</div>` : ""}</td><td class="small">${esc(v.rut || "")}</td><td class="small provCta">${provCtaTxt(v) ? esc(provCtaTxt(v)) : '<span class="muted">Sin cargar</span>'}</td><td class="small">${esc([v.contacto, v.telefono, v.email].filter(Boolean).join("\n"))}</td><td class="n small">${debe(v) || ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">${q ? "No hay proveedores con esa búsqueda." : "Todavía no hay proveedores cargados."}</div>`}
+    ${sin.length ? `<div style="margin-top:12px"><strong class="small">En Pagos pero sin ficha (${sin.length})</strong><div class="btns" style="margin-top:6px">${sin.map(n => `<button class="b small" type="button" data-act="fichaProvNueva" data-id="${esc(n)}" ${roOnly(2)}>+ ${esc(n)}</button>`).join("")}</div></div>` : ""}
+  </div>`;
+}
+async function guardarProveedor(d) {
+  const nombre = (d.nombre || "").trim(); if (!nombre) { toast("Poné el nombre"); return; }
+  const old = ui.provSel !== "nuevo" ? (S.proveedores || []).find(p => p.id === ui.provSel) : null;
+  const otro = provDe(nombre); if (otro && otro.id !== old?.id) { toast("Ya hay un proveedor con ese nombre"); return; }
+  const t = k => (d[k] || "").trim() || null;
+  const rec = {nombre, tipo: t("tipo"), rut: t("rut"), nroCliente: t("nroCliente"), contacto: t("contacto"), telefono: t("telefono"), email: t("email"), banco: t("banco"), cuenta: t("cuenta"), titular: t("titular"), notas: t("notas")};
+  if (!old) rec.cargadoPor = S.perfil?.nombre || null;
+  const id = old?.id || uid();
+  if (!(await save("proveedores", id, rec))) return;
+  let n = 0;
+  if (old && old.nombre !== nombre) for (const p of S.pagos.filter(p => norm(p.proveedor) === norm(old.nombre))) if (await patch("pagos", p.id, {proveedor: nombre})) n++;
+  toast(old ? (n ? `Guardado. Se cambió el nombre en ${n} ${n === 1 ? "pago" : "pagos"}` : "Guardado") : "Proveedor agregado");
+  ui.provSel = id; ui.provEditar = false; ui.provNuevoNom = null; render(); window.scrollTo(0, 0);
+}
+async function copiarTexto(txt) {
+  try { await navigator.clipboard.writeText(txt); toast("Copiado"); }
+  catch (e) { const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); toast("Copiado"); } catch (_) { toast("No se pudo copiar"); } ta.remove(); }
 }
 
 /* ---------- cobros: comprobante para un cliente, con historial en la tabla cobros ---------- */
@@ -1676,7 +1758,7 @@ function vAjustes() {
 /* ---------- eventos ---------- */
 document.addEventListener("click", async ev => {
   const tb = ev.target.closest("[data-tab]");
-  if (tb) { if (Object.keys(ui.notaDraft).length) guardarNotas(); tab = tb.dataset.tab; ui.editing = {}; ui.bajaSel = null; ui.pdfPreg = false; ui.notaEdit = null; render(); window.scrollTo(0, 0); return; }
+  if (tb) { if (Object.keys(ui.notaDraft).length) guardarNotas(); tab = tb.dataset.tab; ui.editing = {}; ui.bajaSel = null; ui.pdfPreg = false; ui.notaEdit = null; ui.provEditar = false; if (ui.provSel === "nuevo") ui.provSel = null; render(); window.scrollTo(0, 0); return; }
   const el = ev.target.closest("[data-act]"); if (!el) return;
   const id = el.dataset.id, act = el.dataset.act;
   const conf = async (fn) => { if (el.dataset.confirm) { await fn(); } else { el.dataset.confirm = "1"; el.textContent = "¿Seguro? Tocá de nuevo"; setTimeout(() => { if (el.isConnected) { delete el.dataset.confirm; el.textContent = "Borrar"; } }, 3000); } };
@@ -1687,6 +1769,13 @@ document.addEventListener("click", async ev => {
       const pid = k === "pago" ? rid : (k === "mov" ? S.movimientos : S.cajaFuerte).find(x => x.id === rid)?.pagoId;
       if (pid && await quitarSalidas(pid)) { try { await db.collection("pagos").doc(pid).delete(); toast("Borrados el pago y su salida"); } catch (e) { toast("Se borró la salida pero no el pago, probá de nuevo"); } }
       ui.borrarVinc = null; ui.editing = {...ui.editing, mov: null, cf: null, pago: null}; render(); break; }
+    case "verProv": ev.stopPropagation?.(); tab = "proveedores"; ui.provSel = id; ui.provEditar = false; render(); window.scrollTo(0, 0); break;
+    case "editarProv": ui.provEditar = true; render(); $("#pv_nom")?.focus(); break;
+    case "cerrarProv": ui.provSel = null; ui.provEditar = false; ui.provNuevoNom = null; render(); break;
+    case "nuevoProv": ui.provSel = "nuevo"; ui.provEditar = false; ui.provNuevoNom = null; render(); window.scrollTo(0, 0); $("#pv_nom")?.focus(); break;
+    case "fichaProvNueva": ui.provSel = "nuevo"; ui.provEditar = false; ui.provNuevoNom = id; render(); window.scrollTo(0, 0); $("#pv_rut")?.focus(); break;
+    case "delProv": conf(async () => { await remove("proveedores", id); ui.provSel = null; ui.provEditar = false; render(); }); break;
+    case "copiarCta": { ev.stopPropagation?.(); const v = (S.proveedores || []).find(p => p.id === id); if (v) copiarTexto([v.nombre, v.rut ? "RUT " + v.rut : "", provCtaTxt(v)].filter(Boolean).join("\n")); break; }
     case "goPago": tab = "pagos"; ui.editing = {pago: id}; ui.pagando = null; render(); window.scrollTo(0, 0); break;
     case "editMov": ui.editing.mov = id; render(); $("#fMov").scrollIntoView({block: "center"}); break;
     case "cancelMov": ui.editing.mov = null; render(); break;
@@ -1818,6 +1907,7 @@ document.addEventListener("submit", async ev => {
   ev.preventDefault();
   const f = ev.target, d = formData(f);
   if (f.id === "fCobro") { comprobanteCobro(); return; }
+  if (f.id === "fProv") { await guardarProveedor(d); return; }
   if (f.id === "fMov") {
     const monto = numIn(d.monto); if (monto == null || monto <= 0) { toast("Poné un monto válido"); return; }
     if (d.categoria === "__nuevo") { d.categoria = (d.catNueva || "").trim(); if (!d.categoria) { toast("Poné el nombre de la categoría nueva"); return; } if (!catsAll().map(norm).includes(norm(d.categoria))) await marcarNuevo("Categoría", d.categoria, "Fondo de dueños"); }
@@ -1919,6 +2009,7 @@ document.addEventListener("submit", async ev => {
       for (const [pg, desde, fecha] of nuevas) if (!(await registrarSalida(pg, desde, fecha))) return;
     }
     const dif = formas.length && rec.monto != null ? Math.round((rec.monto - sumaFormas(formas)) * 100) / 100 : 0;
+    if (rec.proveedor && rec.tipo !== "Personal" && !provDe(rec.proveedor) && niv("pagos") >= 2) await save("proveedores", null, {nombre: rec.proveedor, tipo: rec.tipo, cargadoPor: S.perfil?.nombre || null});
     if (await save("pagos", id, rec)) { toast(avisos.length ? "Guardado. Ojo: " + avisos.join(" · ") : dif ? "Guardado. Ojo: las formas de pago no suman el total" : "Guardado"); ui.editing.pago = null; ui.formasFor = null; render();
       if (pagado && old?.estado !== "Pagado") await crearSiguiente({...rec, id}); }
   } else if (f.id === "fCfg") {
@@ -1968,6 +2059,7 @@ document.addEventListener("change", async ev => {
   }
 });
 document.addEventListener("input", ev => { if (ev.target.id === "perQ") { ui.personalQ = ev.target.value; render(); } });
+document.addEventListener("input", ev => { if (ev.target.id === "provQ") { ui.provQ = ev.target.value; render(); } });
 
 
 /* ---------- usuarios ---------- */
