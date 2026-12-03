@@ -105,6 +105,12 @@ tr.click:hover td{background:var(--surface-2)}
 .pdfPreg{margin-top:10px;padding:10px 12px;border:1px solid var(--accent);border-radius:10px;background:var(--accent-soft)}
 .notaTema{border-left:3px solid var(--accent);padding:6px 10px;margin-top:8px;border-radius:0 8px 8px 0;background:var(--bg);white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
 .flecha{all:unset;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;font-size:13px;color:var(--muted);vertical-align:middle;margin-right:4px}.flecha:hover{background:var(--soft, rgba(127,127,127,.12))}.flecha:focus-visible{outline:2px solid var(--accent)}
+.novs{margin-top:6px;display:flex;flex-direction:column;gap:3px}
+.nov{font-size:12.5px;line-height:1.35;border-left:2px solid var(--accent);padding:1px 0 1px 8px;overflow-wrap:anywhere;white-space:pre-wrap}
+.nov .nq{color:var(--muted);white-space:nowrap}
+.novLink{all:unset;cursor:pointer;font-size:12.5px;color:var(--accent);text-decoration:underline;margin-top:2px;align-self:flex-start}.novLink:focus-visible{outline:2px solid var(--accent)}
+.novAdd{position:sticky;left:0;max-width:calc(100vw - 80px);box-sizing:border-box;margin-top:8px;padding:8px 10px;border:1px solid var(--accent);border-radius:10px;background:var(--accent-soft)}
+.novAdd textarea{width:100%;box-sizing:border-box}
 .recien{margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--good-soft,#e8f3ec)}
 .lnk{color:inherit;text-decoration:underline;text-decoration-color:var(--line,#ccc);text-underline-offset:3px}.lnk:hover{text-decoration-color:currentColor}
 .card.plegada > form,.card.plegada > p.muted{display:none}
@@ -154,12 +160,12 @@ let toastT;
 const toast = msg => { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2200); };
 
 /* ---------- estado ---------- */
-const COLS = ["personal","personalPrivado","movimientos","adelantos","cajaFuerte","arqueos","propinas","semanasPropina","propinasEfectivo","pagos","pendientesDrive","temas","cobros","liquidaciones","proveedores"];
+const COLS = ["personal","personalPrivado","movimientos","adelantos","cajaFuerte","arqueos","propinas","semanasPropina","propinasEfectivo","pagos","pendientesDrive","temas","temasNovedades","cobros","liquidaciones","proveedores"];
 const S = {cfg: {cotizacion: 41, diasAcreditacion: 15}, ready: {}, canWrite: true};
 COLS.forEach(c => S[c] = []);
 let db = null, dl = true;
 let tab = "resumen";
-const ui = {editing: {}, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, provQ: "", provSel: null, provEditar: false};
+const ui = {editing: {}, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}};
 
 const TABS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retiros de caja"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["proveedores","Proveedores"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
 
@@ -1349,12 +1355,34 @@ function vTemas() {
       ${e.id ? `<label class="fl">Estado<select id="tm_est" name="estado">${opts(["Abierto", "Resuelto"], e.estado || "Abierto")}</select></label>` : ""}
       <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar" : "Agregar tema"}</button>${e.id ? `<button class="b" type="button" data-act="cancelTema">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delTema" data-id="${e.id}">Borrar</button>` : ""}</div>
       <datalist id="dlResp">${nombres.map(n => `<option value="${esc(n)}">`).join("")}</datalist>
-    </form></div>
+    </form>
+    ${e.id ? `<div style="margin-top:14px"><h4 style="margin:0 0 4px">Novedades${novsDe(e.id).length ? ` (${novsDe(e.id).length})` : ""}</h4>${novsDe(e.id).length ? `<div class="novs">${novsDe(e.id).map(novLinea).join("")}</div>` : `<div class="muted small">Todavía no tiene novedades.</div>`}${niv("temas") >= 2 ? novForm(e) : ""}</div>` : ""}</div>
   <div class="card">
     <div class="toolbar"><h3 style="margin:0">Temas</h3>
       <div class="btns" style="margin:0"><select id="temasEst" aria-label="Estado">${[["abiertos", "Abiertos"], ["resueltos", "Resueltos"], ["todos", "Todos"]].map(([k, l]) => `<option value="${k}" ${filtro === k ? "selected" : ""}>${l}</option>`).join("")}</select><button class="b small" type="button" data-act="pdfTemas" ${list.length ? "" : "disabled"}>Descargar PDF</button></div></div>
-    ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Tema</th><th>Responsable</th><th>Fecha límite</th><th>Estado</th><th></th></tr></thead><tbody>${list.map(t => `<tr class="click" data-act="editTema" data-id="${t.id}"><td>${esc(t.titulo)}${t.detalle ? `<div class="muted small" style="white-space:pre-line">${esc(t.detalle)}</div>` : ""}</td><td>${esc(t.responsable || "—")}</td><td>${limite(t)}</td><td><span class="pill ${t.estado === "Resuelto" ? "good" : "acc"}">${t.estado === "Resuelto" ? "Resuelto" + (t.resueltoFecha ? " " + fmtD(t.resueltoFecha).slice(0, 5) : "") : "Abierto"}</span></td><td class="n">${niv("temas") >= 3 ? `<button class="b small" type="button" data-act="${t.estado === "Resuelto" ? "reabrirTema" : "resolverTema"}" data-id="${t.id}">${t.estado === "Resuelto" ? "Reabrir" : "Marcar resuelto"}</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">${filtro === "abiertos" ? "No hay temas abiertos." : "No hay temas."}</div>`}
+    ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Tema</th><th>Responsable</th><th>Fecha límite</th><th>Estado</th><th></th></tr></thead><tbody>${list.map(t => `<tr class="click" data-act="editTema" data-id="${t.id}"><td>${esc(t.titulo)}${t.detalle ? `<div class="muted small" style="white-space:pre-line">${esc(t.detalle)}</div>` : ""}${novedadesTema(t)}</td><td>${esc(t.responsable || "—")}</td><td>${limite(t)}</td><td><span class="pill ${t.estado === "Resuelto" ? "good" : "acc"}">${t.estado === "Resuelto" ? "Resuelto" + (t.resueltoFecha ? " " + fmtD(t.resueltoFecha).slice(0, 5) : "") : "Abierto"}</span></td><td class="n"><div class="btns" style="margin:0;justify-content:flex-end;flex-wrap:nowrap">${niv("temas") >= 2 && ui.novAbierta !== t.id ? `<button class="b small" type="button" data-act="novAbrir" data-id="${t.id}">+ Novedad</button>` : ""}${niv("temas") >= 3 ? `<button class="b small" type="button" data-act="${t.estado === "Resuelto" ? "reabrirTema" : "resolverTema"}" data-id="${t.id}">${t.estado === "Resuelto" ? "Reabrir" : "Marcar resuelto"}</button>` : ""}</div></td></tr>`
+      + (ui.novAbierta === t.id ? `<tr class="pgDet"><td colspan="5">${novForm(t)}</td></tr>` : "")).join("")}</tbody></table></div>` : `<div class="empty">${filtro === "abiertos" ? "No hay temas abiertos." : "No hay temas."}</div>`}
   </div>`;
+}
+
+/* novedades de cada tema: solo se agregan (no se editan ni se borran); autor, fecha y hora los pone la base */
+const NOV_MOSTRAR = 3;
+const novsDe = id => (S.temasNovedades || []).filter(n => n.tema === id).sort((a, b) => (b.creado || "").localeCompare(a.creado || ""));
+const fechaHora = t => { const d = new Date(t); if (isNaN(d)) return ""; const o = {timeZone: "America/Montevideo"}; return d.toLocaleDateString("es-UY", {...o, day: "2-digit", month: "2-digit", year: "numeric"}) + " " + d.toLocaleTimeString("es-UY", {...o, hour: "2-digit", minute: "2-digit", hour12: false}); };
+const novLinea = n => `<div class="nov"><span class="nq">${esc(fechaHora(n.creado))} · ${esc(n.autor || "—")}:</span> ${esc(n.texto)}</div>`;
+function novedadesTema(t) {
+  const ns = novsDe(t.id); if (!ns.length) return "";
+  const todas = ui.novVer.has(t.id), ver = todas ? ns : ns.slice(0, NOV_MOSTRAR);
+  return `<div class="novs">${ver.map(novLinea).join("")}${ns.length > NOV_MOSTRAR ? `<button class="novLink" type="button" data-act="novVer" data-id="${t.id}">${todas ? "Ver solo las últimas" : `Ver todas las novedades (${ns.length})`}</button>` : ""}</div>`;
+}
+const novForm = t => `<div class="novAdd"><label class="fl wide" style="margin:0"><strong>Nueva novedad</strong> <span class="muted small">(queda con tu nombre, la fecha y la hora; después no se puede cambiar ni borrar)</span><textarea id="nv_${t.id}" data-nov="${t.id}" rows="2" placeholder="Qué pasó con este tema…">${esc(ui.novDraft[t.id] || "")}</textarea></label>
+  <div class="btns" style="margin-top:8px"><button class="b small primary" type="button" data-act="novGuardar" data-id="${t.id}">Agregar novedad</button>${ui.novAbierta === t.id ? `<button class="b small" type="button" data-act="novCancelar" data-id="${t.id}">Cancelar</button>` : ""}</div></div>`;
+async function guardarNovedad(id) {
+  const txt = (ui.novDraft[id] || "").trim();
+  if (!txt) { toast("Escribí la novedad"); return; }
+  try { await db.collection("temasNovedades").add({tema: id, texto: txt}); }
+  catch (e) { toast(e?.code === "42501" ? "No tenés permiso para agregar novedades" : "No se pudo guardar, probá de nuevo"); return; }
+  delete ui.novDraft[id]; if (ui.novAbierta === id) ui.novAbierta = null; toast("Novedad agregada"); render();
 }
 
 /* lista de temas internos en PDF, según el estado elegido en el selector */
@@ -1822,8 +1850,12 @@ document.addEventListener("click", async ev => {
     case "newPer": ui.editing.per = "nuevo"; render(); $("#fPer input[name=nombre]")?.focus(); break;
     case "fichaAdel": tab = "personal"; ui.editing = {per: id}; ui.perEditar = false; ui.bajaAbierta = null; render(); { const f = document.querySelector(".card.ficha"); window.scrollTo(0, f ? f.getBoundingClientRect().top + window.scrollY - 110 : 0); } break;
     case "editPer": ui.editing.per = id; ui.perEditar = false; ui.bajaAbierta = null; render(); window.scrollTo(0, 0); break;
-    case "editTema": ui.editing = {tema: id}; render(); window.scrollTo(0, 0); break;
+    case "editTema": ui.editing = {tema: id}; ui.novAbierta = null; render(); window.scrollTo(0, 0); break;
     case "cancelTema": ui.editing = {}; render(); break;
+    case "novAbrir": ui.novAbierta = id; render(); document.getElementById("nv_" + id)?.focus(); break;
+    case "novCancelar": ui.novAbierta = null; delete ui.novDraft[id]; render(); break;
+    case "novVer": if (ui.novVer.has(id)) ui.novVer.delete(id); else ui.novVer.add(id); render(); break;
+    case "novGuardar": guardarNovedad(id); break;
     case "pdfTemas": descargarPdfTemas(); break;
     case "pdfPagos": if (!(await guardarNotas())) { toast("Hay notas sin guardar, probá de nuevo"); break; } ui.pdfPreg = false; render(); descargarPdfPagos(); break;
     case "pdfPreg": ui.pdfPreg = !ui.pdfPreg; render(); break;
@@ -2020,6 +2052,7 @@ document.addEventListener("submit", async ev => {
 });
 const cobroCampo = t => { if (!t.dataset || !t.dataset.cb) return; const c = cobroEstado(); c[t.dataset.cb] = t.type === "checkbox" ? t.checked : t.value; if (["pMay", "pNin", "moneda"].includes(t.dataset.cb)) { try { localStorage.setItem("tn_cobro_precios", JSON.stringify({pMay: c.pMay, pNin: c.pNin, moneda: c.moneda})); } catch (_) {} } cobroRefresh(); };
 document.addEventListener("input", ev => cobroCampo(ev.target));
+document.addEventListener("input", ev => { const t = ev.target; if (t.dataset && t.dataset.nov) ui.novDraft[t.dataset.nov] = t.value; });
 document.addEventListener("input", ev => { const t = ev.target; if (t.dataset && t.dataset.nota) { ui.notaDraft[t.dataset.nota] = t.value; const st = document.getElementById("ns_" + t.dataset.nota); if (st) st.textContent = "Sin guardar"; } });
 document.addEventListener("change", ev => { if (ev.target.id === "cb_moneda") cobroCampo(ev.target); });
 document.addEventListener("input", ev => { const t = ev.target; if ((t.dataset && t.dataset.fp === "monto") || t.id === "pg_monto") { if ($("#fpSuma")) fpRefresh(); } });
@@ -2191,6 +2224,7 @@ function makeDb() {
   return {
     collection: c => ({
       doc: id => docRef(c, id),
+      add: async v => { const {error} = await sb.from(c).insert(v); if (error) throw error; after(c); },
       onSnapshot: (cb, err) => {
         const load = async () => {
           const {data, error} = await sb.from(c).select("*").limit(10000);
