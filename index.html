@@ -165,7 +165,7 @@ const S = {cfg: {cotizacion: 41, diasAcreditacion: 15}, ready: {}, canWrite: tru
 COLS.forEach(c => S[c] = []);
 let db = null, dl = true;
 let tab = "resumen";
-const ui = {editing: {}, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true};
+const ui = {editing: {}, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resGrupos: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true};
 
 const TABS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retiros de caja"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["proveedores","Proveedores"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
 
@@ -372,8 +372,17 @@ function cardReservas(fuente) {
   const all = reservas(fuente), pend = sortBy(all.filter(r => !r.hecha), "fecha"), hechas = sortBy(all.filter(r => r.hecha), "fecha", -1), ver = ui.resHechas.has(fuente);
   const abierta = ui.resFicha && all.find(r => r.k === ui.resFicha);
   if (abierta) return `<div id="resCard">${fichaReserva(abierta)}</div>`;
-  const rows = [...pend, ...(ver ? hechas : [])];
-  const fila = r => `<tr class="click" data-act="resVer" data-id="${esc(r.k)}"><td>${r.fecha ? fmtD(r.fecha) : "—"}</td><td>${esc(r.para)}<div class="muted small">${esc(resTipo(r))}${r.quien && r.quien !== r.para ? " · " + esc(r.quien) : ""}</div></td><td class="n">${money(r.monto, r.moneda)}</td><td class="n">${r.hecha ? '<span class="pill good">Hecha</span>' : '<span class="pill warn">Pendiente</span>'}</td></tr>`;
+  /* reservas de un mismo pago (proveedor o persona) van en una sola línea con el total; al tocarla se despliegan */
+  const agrupar = lista => { const out = [], g = {};
+    lista.forEach(r => { if (r.tipo !== "pago") { out.push(r); return; } const key = "g:" + r.pagoId + ":" + (r.hecha ? 1 : 0) + ":" + r.moneda;
+      if (!g[key]) { g[key] = {grupo: true, k: key, hijos: [], pago: r.pago, hecha: r.hecha, moneda: r.moneda, monto: 0, fecha: r.fecha}; out.push(g[key]); }
+      g[key].hijos.push(r); g[key].monto += r.monto; if (r.fecha && (!g[key].fecha || r.fecha < g[key].fecha)) g[key].fecha = r.fecha; });
+    return out.map(x => x.grupo && x.hijos.length === 1 ? x.hijos[0] : x); };
+  const rows = agrupar([...pend, ...(ver ? hechas : [])]);
+  const pill = r => r.hecha ? '<span class="pill good">Hecha</span>' : '<span class="pill warn">Pendiente</span>';
+  const fila1 = (r, hijo) => `<tr class="click" data-act="resVer" data-id="${esc(r.k)}"${hijo ? ' style="background:var(--bg2, rgba(127,127,127,.06))"' : ""}><td>${r.fecha ? fmtD(r.fecha) : "—"}</td><td${hijo ? ' style="padding-left:22px"' : ""}>${esc(r.para)}<div class="muted small">${esc(resTipo(r))}${r.quien && r.quien !== r.para ? " · " + esc(r.quien) : ""}</div></td><td class="n">${money(r.monto, r.moneda)}</td><td class="n">${pill(r)}</td></tr>`;
+  const fila = r => { if (!r.grupo) return fila1(r); const ab = ui.resGrupos.has(r.k), p = r.pago || {};
+    return `<tr class="click" data-act="resGrupo" data-id="${esc(r.k)}" title="${ab ? "Cerrar" : "Ver las reservas por separado"}"><td>${r.fecha ? fmtD(r.fecha) : "—"}</td><td><strong>${ab ? "▾" : "▸"} ${esc(p.proveedor || "Pago")}</strong>${p.concepto ? " · " + esc(p.concepto) : ""}<div class="muted small">Pago · ${r.hijos.length} reservas · <u>${ab ? "ocultar detalle" : "ver detalle"}</u></div></td><td class="n"><strong>${money(r.monto, r.moneda)}</strong></td><td class="n">${pill(r)}</td></tr>` + (ab ? r.hijos.map(h => fila1(h, true)).join("") : ""); };
   return `<div class="card" id="resCard"><div class="toolbar"><h3 style="margin:0">Plata reservada</h3>${hechas.length ? `<button class="b small" type="button" data-act="resHechas" data-id="${esc(fuente)}">${ver ? "Ocultar las hechas" : "Ver también las hechas (" + hechas.length + ")"}</button>` : ""}</div>
     <p class="muted small" style="margin:6px 0 0">Plata apartada para pagos, adelantos, propinas y gastos que todavía no se hicieron. Se descuenta del saldo cuando se marcan como hechos, y ahí la reserva se libera. Tocá una fila para ver su ficha.</p>
     ${rows.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Fecha</th><th>Para qué</th><th class="n">Monto</th><th class="n"></th></tr></thead><tbody>${rows.map(fila).join("")}</tbody></table></div>` : `<div class="empty">No hay plata reservada ${fuente === "Fondo de dueños" ? "del fondo" : "de los retiros"}.</div>`}
@@ -1903,6 +1912,7 @@ document.addEventListener("click", async ev => {
     case "resHechas": if (ui.resHechas.has(id)) ui.resHechas.delete(id); else ui.resHechas.add(id); render(); break;
     case "formaHecha": await marcarForma(id, el.dataset.i != null ? Number(el.dataset.i) : null); break;
     case "verReservas": tab = tabFuente(id); ui.resFicha = null; ui.editing = {}; render(); $("#resCard")?.scrollIntoView({block: "start"}); break;
+    case "resGrupo": if (ui.resGrupos.has(id)) ui.resGrupos.delete(id); else ui.resGrupos.add(id); render(); break;
     case "resVer": ui.resFicha = id; render(); $("#resCard")?.scrollIntoView({block: "start"}); break;
     case "resVolver": ui.resFicha = null; render(); $("#resCard")?.scrollIntoView({block: "start"}); break;
     case "resGasto": { const r = reservas().find(x => x.k === id); if (!r) break; ui.resFicha = null; if (r.prop) ui.abiertos.add(r.tipo === "mov" ? "mov" : "cf");
