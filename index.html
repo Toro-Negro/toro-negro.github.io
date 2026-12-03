@@ -165,7 +165,7 @@ const S = {cfg: {cotizacion: 41, diasAcreditacion: 15}, ready: {}, canWrite: tru
 COLS.forEach(c => S[c] = []);
 let db = null, dl = true;
 let tab = "resumen";
-const ui = {editing: {}, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}};
+const ui = {editing: {}, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true};
 
 const TABS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retiros de caja"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["proveedores","Proveedores"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
 
@@ -1359,7 +1359,10 @@ function vTemas() {
     ${e.id ? `<div style="margin-top:14px"><h4 style="margin:0 0 4px">Novedades${novsDe(e.id).length ? ` (${novsDe(e.id).length})` : ""}</h4>${novsDe(e.id).length ? `<div class="novs">${novsDe(e.id).map(novLinea).join("")}</div>` : `<div class="muted small">Todavía no tiene novedades.</div>`}${niv("temas") >= 2 ? novForm(e) : ""}</div>` : ""}</div>
   <div class="card">
     <div class="toolbar"><h3 style="margin:0">Temas</h3>
-      <div class="btns" style="margin:0"><select id="temasEst" aria-label="Estado">${[["abiertos", "Abiertos"], ["resueltos", "Resueltos"], ["todos", "Todos"]].map(([k, l]) => `<option value="${k}" ${filtro === k ? "selected" : ""}>${l}</option>`).join("")}</select><button class="b small" type="button" data-act="pdfTemas" ${list.length ? "" : "disabled"}>Descargar PDF</button></div></div>
+      <div class="btns" style="margin:0"><select id="temasEst" aria-label="Estado">${[["abiertos", "Abiertos"], ["resueltos", "Resueltos"], ["todos", "Todos"]].map(([k, l]) => `<option value="${k}" ${filtro === k ? "selected" : ""}>${l}</option>`).join("")}</select><button class="b small" type="button" data-act="pdfTemasPreg" ${list.length ? "" : "disabled"}>Descargar PDF</button></div></div>
+    ${ui.temasPdfPreg && list.length ? `<div class="pdfPreg"><strong>Descargar PDF de ${list.length} ${list.length === 1 ? "tema" : "temas"}</strong>
+      <label style="display:flex;align-items:center;gap:8px;margin:8px 0;font-size:14px"><input type="checkbox" id="pdfConNov" style="width:auto" ${ui.pdfConNov ? "checked" : ""}> Mostrar novedades</label>
+      <div class="btns" style="margin:0"><button class="b small primary" type="button" data-act="pdfTemas">Descargar PDF</button><button class="b small" type="button" data-act="pdfTemasCerrar">Cancelar</button></div></div>` : ""}
     ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Tema</th><th>Responsable</th><th>Fecha límite</th><th>Estado</th><th></th></tr></thead><tbody>${list.map(t => `<tr class="click" data-act="editTema" data-id="${t.id}"><td>${esc(t.titulo)}${t.detalle ? `<div class="muted small" style="white-space:pre-line">${esc(t.detalle)}</div>` : ""}${novedadesTema(t)}</td><td>${esc(t.responsable || "—")}</td><td>${limite(t)}</td><td><span class="pill ${t.estado === "Resuelto" ? "good" : "acc"}">${t.estado === "Resuelto" ? "Resuelto" + (t.resueltoFecha ? " " + fmtD(t.resueltoFecha).slice(0, 5) : "") : "Abierto"}</span></td><td class="n"><div class="btns" style="margin:0;justify-content:flex-end;flex-wrap:nowrap">${niv("temas") >= 2 && ui.novAbierta !== t.id ? `<button class="b small" type="button" data-act="novAbrir" data-id="${t.id}">+ Novedad</button>` : ""}${niv("temas") >= 3 ? `<button class="b small" type="button" data-act="${t.estado === "Resuelto" ? "reabrirTema" : "resolverTema"}" data-id="${t.id}">${t.estado === "Resuelto" ? "Reabrir" : "Marcar resuelto"}</button>` : ""}</div></td></tr>`
       + (ui.novAbierta === t.id ? `<tr class="pgDet"><td colspan="5">${novForm(t)}</td></tr>` : "")).join("")}</tbody></table></div>` : `<div class="empty">${filtro === "abiertos" ? "No hay temas abiertos." : "No hay temas."}</div>`}
   </div>`;
@@ -1407,14 +1410,21 @@ async function descargarPdfTemas() {
   doc.setTextColor(0);
   const limTxt = t => { if (!t.fechaLimite) return "Sin fecha"; if (t.estado === "Resuelto") return fmtD(t.fechaLimite); const d = Math.round((parseISO(t.fechaLimite) - parseISO(hoy)) / 864e5); return fmtD(t.fechaLimite) + (d < 0 ? "\nvencido" : d === 0 ? "\nhoy" : ""); };
   const estTx = t => t.estado === "Resuelto" ? "Resuelto" + (t.resueltoFecha ? "\n" + fmtD(t.resueltoFecha) : "") : "Abierto";
+  // cada tema es una línea y, si se tildó "Mostrar novedades", abajo va una fila con todas sus novedades (la más nueva primero)
+  const cuerpo = [], grupo = [];
+  lista.forEach((t, i) => {
+    cuerpo.push([t.titulo || "", t.detalle || "", t.responsable || "—", limTxt(t), estTx(t)]); grupo.push(i);
+    const ns = ui.pdfConNov ? novsDe(t.id) : [];
+    if (ns.length) { cuerpo.push([{content: "Novedades:\n" + ns.map(n => `${fechaHora(n.creado)} · ${n.autor || "—"}: ${n.texto}`).join("\n"), colSpan: 5, styles: {fontSize: 8, fontStyle: "normal", textColor: [60, 55, 50], cellPadding: {top: 0.5, bottom: 2.4, left: 6, right: 2}}}]); grupo.push(i); }
+  });
   doc.autoTable({
     startY: 30, head: [["Tema", "Qué hay que resolver", "Responsable", "Fecha límite", "Estado"]],
-    body: lista.map(t => [t.titulo || "", t.detalle || "", t.responsable || "—", limTxt(t), estTx(t)]),
+    body: cuerpo,
     styles: {fontSize: 8.5, cellPadding: 1.8, overflow: "linebreak", valign: "top"},
     columnStyles: {0: {cellWidth: 42, fontStyle: "bold"}, 1: {cellWidth: "auto"}, 2: {cellWidth: 28}, 3: {cellWidth: 22}, 4: {cellWidth: 20}},
     headStyles: {fillColor: [40, 36, 32], textColor: 255, fontStyle: "bold"},
-    alternateRowStyles: {fillColor: [246, 244, 240]}, margin: {left: 14, right: 14},
-    didParseCell: d => { if (d.section === "body" && d.column.index === 3 && /vencido/.test(d.cell.raw)) d.cell.styles.textColor = [170, 30, 30]; },
+    margin: {left: 14, right: 14},
+    didParseCell: d => { if (d.section !== "body") return; if (grupo[d.row.index] % 2) d.cell.styles.fillColor = [246, 244, 240]; if (d.column.index === 3 && typeof d.cell.raw === "string" && /vencido/.test(d.cell.raw)) d.cell.styles.textColor = [170, 30, 30]; },
     didDrawPage: d => { doc.setFontSize(8); doc.setTextColor(140); doc.text("Toro Negro · Temas internos", 14, doc.internal.pageSize.getHeight() - 8); doc.text("Página " + doc.internal.getNumberOfPages(), W - 14, doc.internal.pageSize.getHeight() - 8, {align: "right"}); doc.setTextColor(0); }
   });
   doc.save(`temas_internos_${filtro}_${hoy}.pdf`);
@@ -1856,7 +1866,9 @@ document.addEventListener("click", async ev => {
     case "novCancelar": ui.novAbierta = null; delete ui.novDraft[id]; render(); break;
     case "novVer": if (ui.novVer.has(id)) ui.novVer.delete(id); else ui.novVer.add(id); render(); break;
     case "novGuardar": guardarNovedad(id); break;
-    case "pdfTemas": descargarPdfTemas(); break;
+    case "pdfTemas": ui.temasPdfPreg = false; render(); descargarPdfTemas(); break;
+    case "pdfTemasPreg": ui.temasPdfPreg = !ui.temasPdfPreg; render(); break;
+    case "pdfTemasCerrar": ui.temasPdfPreg = false; render(); break;
     case "pdfPagos": if (!(await guardarNotas())) { toast("Hay notas sin guardar, probá de nuevo"); break; } ui.pdfPreg = false; render(); descargarPdfPagos(); break;
     case "pdfPreg": ui.pdfPreg = !ui.pdfPreg; render(); break;
     case "pdfPregCerrar": ui.pdfPreg = false; render(); break;
@@ -2073,6 +2085,7 @@ document.addEventListener("change", async ev => {
   else if (t.id === "perOcultar") { ui.ocultarSueldos = t.checked; render(); }
   else if (t.id === "pgEst") { await guardarNotas(); ui.pagosEstado = t.value; render(); }
   else if (t.id === "pdfConNotas") { ui.pdfConNotas = t.checked; }
+  else if (t.id === "pdfConNov") { ui.pdfConNov = t.checked; }
   else if (t.id === "pfDesde" || t.id === "pfHasta") { ui.pagoFecha = {...(ui.pagoFecha || {}), [t.id === "pfDesde" ? "desde" : "hasta"]: t.value}; render(); }
   else if (t.id === "temasEst") { ui.temasEstado = t.value; render(); }
   else if (t.id === "semPick" && t.value) { ui.semana = monday(t.value); render(); }
