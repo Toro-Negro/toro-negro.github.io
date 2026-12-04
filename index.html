@@ -194,6 +194,9 @@ function fuerteTotales() {
   return {pesos: p, usd: u, equiv: p + u * S.cfg.cotizacion};
 }
 const estadoPersona = p => p.baja && p.baja < today() ? "Baja" : (p.alta && p.alta > today() ? "Por entrar" : "Activo");
+// Opciones del selector de personas: "Nombre · Sector · Estado", activos arriba y bajas al final.
+const personaOptLbl = p => { const est = estadoPersona(p); return [p.nombre, p.sector === "Sala" ? "Salón" : p.sector, est === "Activo" && p.baja === today() ? "Último día hoy" : est].filter(Boolean).join(" · "); };
+const personaOpts = (lista, selId) => { const o = p => `<option value="${esc(p.id)}" ${p.id === selId ? "selected" : ""}>${esc(personaOptLbl(p))}</option>`, act = lista.filter(p => estadoPersona(p) !== "Baja"), baj = lista.filter(p => estadoPersona(p) === "Baja"); return baj.length ? (act.length ? `<optgroup label="Activos">${act.map(o).join("")}</optgroup>` : "") + `<optgroup label="Bajas">${baj.map(o).join("")}</optgroup>` : act.map(o).join(""); };
 const adelDe = per => per ? S.adelantos.filter(a => a.personaId ? a.personaId === per.id : a.empleado === per.nombre) : [];
 const adelPendDesc = nombre => { const per = S.personal.find(p => p.nombre === nombre); return (per ? adelDe(per) : S.adelantos.filter(a => a.empleado === nombre)).filter(a => a.estado === "Entregado" && !a.descontado).reduce((s, a) => s + (a.monto || 0), 0); };
 const adelKey = a => a.personaId || ("n:" + norm(a.empleado));
@@ -818,7 +821,7 @@ function vAdelantos() {
   ${plegCard("adelPorEmp", "Por empleado", false)}${ui.abiertos.has("adelPorEmp") ? `<p class="muted small" style="margin:6px 0 8px">Todos los que tienen adelantos. Tocá una persona para ver su desglose por mes.</p>${adelPorEmpleadoHtml(null)}` : ""}</div>
   ${plegCard("adel", e.id ? "Editar adelanto" + (S.personal.some(p => p.id === e.personaId) && niv("personal") >= 1 ? `<button class="b small" type="button" data-act="fichaAdel" data-id="${e.personaId}" style="float:right;text-transform:none;letter-spacing:normal;font-weight:600">Ver ficha de ${esc(nombreAdel(e).split(" ")[0])} →</button>` : "") : "Nuevo adelanto", !!e.id || !!ui.adelPara)}
     <form class="f" id="fAdel">
-      <label class="fl">Persona<select id="ad_emp" name="personaId" required><option value="">Elegí…</option>${(() => { const selId = e.id ? (e.personaId || S.personal.find(p => p.nombre === e.empleado)?.id) : ui.adelPara; return sortBy(S.personal, "nombre").filter(p => estadoPersona(p) !== "Baja" || p.id === selId).map(p => `<option value="${esc(p.id)}" ${p.id === selId ? "selected" : ""}>${esc(p.nombre)}</option>`).join(""); })()}</select></label>
+      <label class="fl">Persona<select id="ad_emp" name="personaId" required><option value="">Elegí…</option>${(() => { const selId = e.id ? (e.personaId || S.personal.find(p => p.nombre === e.empleado)?.id) : ui.adelPara; return personaOpts(sortBy(S.personal, "nombre").filter(p => estadoPersona(p) !== "Baja" || p.id === selId), selId); })()}</select></label>
       ${niv("personal") >= 2 ? `<div class="fl small muted" style="align-self:end">¿No está en la lista? <button class="b small" type="button" data-act="perDesdeAdel">Crearla en Personal</button></div>` : ""}
       <label class="fl">Fecha<input id="ad_fecha" name="fecha" type="date" required value="${esc(e.fecha || today())}"></label>
       <label class="fl">Monto ($)<input id="ad_monto" name="monto" inputmode="decimal" required value="${e.monto ?? ""}"></label>
@@ -869,7 +872,7 @@ function reciboPropHtml(sem, e, st) {
   const per = S.personal.find(p => p.id === st.recibe), verCI = priv("documentos");
   const faltaCI = per && verCI && !(per.documento || "").trim();
   return `<h3 style="margin:14px 0 8px;font-size:1em">Recibo para firmar</h3><div class="f">
-    <label class="fl">Entregada a<select id="pr_recibe" ${roOnly(2)}><option value="">Elegí la persona…</option>${lista.map(p => `<option value="${esc(p.id)}" ${p.id === st.recibe ? "selected" : ""}>${esc(p.nombre)}${p.cargo ? " · " + esc(p.cargo) : ""}</option>`).join("")}</select></label>
+    <label class="fl">Entregada a<select id="pr_recibe" ${roOnly(2)}><option value="">Elegí la persona…</option>${personaOpts(lista, st.recibe)}</select></label>
     ${faltaCI ? `<label class="fl">C.I. de ${esc(per.nombre)}<input id="pr_ci" inputmode="numeric" placeholder="No está en su ficha"></label>` : per && verCI ? `<div class="fl small muted" style="align-self:end">C.I. cargada en su ficha, sale en el recibo</div>` : ""}
     <div class="btns wide"><button class="b" type="button" data-act="reciboProp" data-id="${esc(sem)}" ${e.ent ? "" : "disabled"}>Descargar recibo (PDF)</button><span class="muted small">${e.ent ? "Sale con lo ya entregado: " + pesos(e.ent) + (faltaCI ? ". La C.I. que pongas se guarda en su ficha." : "") : "Se habilita cuando hay algo entregado."}</span></div>
   </div>`;
