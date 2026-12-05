@@ -1001,7 +1001,7 @@ async function descargarReciboProp(sem) {
   const rango = dias.length ? `del ${dd(dias[0].f)}/${dias[0].f.slice(0, 4)} al ${dd(dias[dias.length - 1].f)}/${dias[dias.length - 1].f.slice(0, 4)}` : `del ${fmtD(sem)} al ${fmtD(addDays(sem, 6))}`;
   const p0 = s => "$ " + nf0.format(Math.round(s));
   const uno = (y0, copia) => {
-    const x = 18; doc.setDrawColor(150); doc.roundedRect(12, y0, W - 24, 128, 4, 4);
+    const x = 18;
     if (logo) { try { doc.addImage(logo, "JPEG", x, y0 + 5, 26, 17); } catch (err) {} }
     doc.setTextColor(0); doc.setFont("helvetica", "bold"); doc.setFontSize(15); doc.text("Recibo de propina", x + 30, y0 + 11);
     doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(85);
@@ -1010,7 +1010,8 @@ async function descargarReciboProp(sem) {
     doc.setFont("helvetica", "normal"); doc.text("Nº " + nroRecibo(sem), W - 18, y0 + 16, {align: "right"});
     doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.text(p0(total), W - 18, y0 + 23, {align: "right"});
     let y = y0 + 33; doc.setFont("helvetica", "normal"); doc.setFontSize(10.5);
-    doc.splitTextToSize(`Recibí de MANDU SAS (Toro Negro) la suma de ${p0(total)} (${enLetras(total)} pesos uruguayos) por la propina cobrada con tarjeta ${rango}, entregada en efectivo así:`, W - 36).forEach(l => { doc.text(l, x, y); y += 5.5; });
+    doc.splitTextToSize(`Recibí de MANDU SAS (Toro Negro) la suma de ${p0(total)} (${enLetras(total)} pesos uruguayos), entregada en efectivo.`, W - 36).forEach(l => { doc.text(l, x, y); y += 5.5; });
+    y = conceptoPdf(doc, `Propina cobrada con tarjeta ${rango}`, x, y, W);
     doc.setFontSize(9.5);
     const lin = [];
     if (pesT) lin.push(`• ${p0(pesT)} en pesos` + (Object.keys(pes).length > 1 ? " (" + Object.entries(pes).map(([f, m]) => fLbl(f) + " " + p0(m)).join(" y ") + ")" : " (" + fLbl(Object.keys(pes)[0]) + ")"));
@@ -1018,10 +1019,14 @@ async function descargarReciboProp(sem) {
     lin.forEach(l => { doc.text(l, x + 4, y); y += 5; });
     y += 2; const cols = [x, x + 45, x + 80, x + 115]; doc.setFont("helvetica", "bold"); doc.setFontSize(8.5);
     ["Día", "Turno día", "Turno noche", "Total"].forEach((t, i) => doc.text(t, cols[i], y)); y += 1.5; doc.line(x, y, x + 140, y); y += 4; doc.setFont("helvetica", "normal");
-    dias.forEach(r => { [dd(r.f), p0(r.d), p0(r.n), p0(r.t)].forEach((t, i) => doc.text(t, cols[i], y)); y += 4.2; });
+    const alto = dias.length > 5 ? 3.8 : 4.2;
+    dias.forEach(r => { [dd(r.f), p0(r.d), p0(r.n), p0(r.t)].forEach((t, i) => doc.text(t, cols[i], y)); y += alto; });
     doc.line(x, y - 2.5, x + 140, y - 2.5); doc.setFont("helvetica", "bold"); doc.text("Total semana", x, y + 1); doc.text(p0(w.total), cols[3], y + 1);
-    if (Math.abs(w.total - total) > 1) { doc.setFont("helvetica", "normal"); doc.setTextColor(120); doc.text(`Esta entrega: ${p0(total)}. Falta entregar ${p0(w.total - total)}.`, x, y + 5.5); doc.setTextColor(0); }
-    const yb = y0 + 108; doc.setFont("helvetica", "normal"); doc.setFontSize(10);
+    let yFin = y + 1;
+    if (Math.abs(w.total - total) > 1) { doc.setFont("helvetica", "normal"); doc.setTextColor(120); doc.text(`Esta entrega: ${p0(total)}. Falta entregar ${p0(w.total - total)}.`, x, y + 5.5); doc.setTextColor(0); yFin = y + 5.5; }
+    // si la semana tiene muchos días, la parte de la firma baja y el recuadro crece (sin pasar la mitad de la hoja)
+    const yb = Math.min(y0 + 119, Math.max(y0 + 108, yFin + 13));
+    doc.setDrawColor(150); doc.roundedRect(12, y0, W - 24, yb + 20 - y0, 4, 4); doc.setFont("helvetica", "normal"); doc.setFontSize(10);
     doc.text(`Recibe: ${per.nombre}${per.cargo ? " · " + per.cargo : ""}${per.sector ? " · " + (per.sector === "Sala" ? "Salón" : per.sector) : ""}`, x, yb - 8);
     doc.text("Fecha de entrega: " + fmtD(fEnt), x, yb - 2); doc.text("C.I.: " + (ci || "______________________"), W - 95, yb - 2);
     doc.line(x, yb + 12, x + 70, yb + 12); doc.line(W - 95, yb + 12, W - 18, yb + 12); doc.setFontSize(8.5);
@@ -1030,6 +1035,14 @@ async function descargarReciboProp(sem) {
   uno(8, "ORIGINAL"); doc.setLineDashPattern([1.5, 1.5], 0); doc.setDrawColor(190); doc.line(8, H / 2, W - 8, H / 2); doc.setLineDashPattern([], 0);
   uno(H / 2 + 6, "COPIA PARA LA EMPRESA");
   doc.save(`recibo_propina_${sem}_${norm(per.nombre).normalize("NFD").replace(/[^a-z0-9]+/g, "_")}.pdf`);
+}
+/* concepto aparte, un poco más abajo de "Recibí de…", con su rótulo "Concepto:" para que se lea claro */
+function conceptoPdf(doc, txt, x, y, W) {
+  if (!txt) return y;
+  y += 3; doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.text("Concepto:", x, y);
+  doc.setFont("helvetica", "normal"); const lc = doc.splitTextToSize(String(txt), W - 36 - 22);
+  lc.slice(0, 3).forEach((l, i) => doc.text(l, x + 22, y + i * 5.2));
+  return y + Math.min(lc.length, 3) * 5.2 + 2.5;
 }
 /* comprobante de pago o adelanto en media hoja (A4 dividida en dos, como el recibo de propina) */
 async function comprobantePdf(c) {
@@ -1050,7 +1063,8 @@ async function comprobantePdf(c) {
     else { doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.text(m0(c.monto), W - 18, y0 + 23, {align: "right"}); }
     let y = y0 + 33 + (c.importes && c.importes.length > 1 ? 4 : 0); doc.setFont("helvetica", "normal"); doc.setFontSize(10.5);
     const suma = c.importes ? c.importes.map(([mo, v]) => `${(mo === "US$" ? "US$ " : "$ ") + nf0.format(Math.round(v))} (${enLetras(v)} ${mo === "US$" ? "dólares estadounidenses" : "pesos uruguayos"})`).join(" y ") : `${m0(c.monto)} (${enLetras(c.monto)} ${dol ? "dólares estadounidenses" : "pesos uruguayos"})`;
-    doc.splitTextToSize(`${c.prefijo || (c.recibimosDe ? "Recibimos de " + c.recibimosDe : "Recibí de MANDU SAS (Toro Negro)")} la suma de ${suma} ${c.porque}.`, W - 36).forEach(l => { doc.text(l, x, y); y += 5.5; });
+    doc.splitTextToSize(`${c.prefijo || (c.recibimosDe ? "Recibimos de " + c.recibimosDe : "Recibí de MANDU SAS (Toro Negro)")} la suma de ${suma}${c.porque ? " " + c.porque : ""}.`, W - 36).forEach(l => { doc.text(l, x, y); y += 5.5; });
+    y = conceptoPdf(doc, c.concepto, x, y, W);
     y += 1; doc.setFontSize(9.5);
     c.detalle.filter(([, v]) => v).forEach(([k, v]) => {
       doc.setFont("helvetica", "bold"); doc.text(k + ":", x, y); doc.setFont("helvetica", "normal");
@@ -1107,8 +1121,8 @@ function comprobantePago(id) {
   const desde = fs.length ? [...new Set(hechas.map(f => f.tipo + (f.tipo === "Efectivo" && f.desde ? " (" + f.desde + ")" : "")))].join(", ") : (p.pagadoDesde ? desdeLbl(p.pagadoDesde) : "");
   comprobantePdf({
     titulo: "Comprobante de pago", nro: nroComp("PG", p.id), monto, moneda: mon, fecha,
-    porque: "en concepto de " + (p.concepto || "pago" + (p.tipo ? " (" + p.tipo.toLowerCase() + ")" : "")),
-    detalle: [["Pagado a", p.proveedor], ["Concepto", p.concepto], ["Forma de pago", hechas.length > 1 ? "" : desde],
+    porque: "", concepto: p.concepto || "Pago" + (p.tipo ? " (" + p.tipo.toLowerCase() + ")" : ""),
+    detalle: [["Pagado a", p.proveedor], ["Forma de pago", hechas.length > 1 ? "" : desde],
       ["Queda por pagar", fs.length && falta ? money(falta, mon) + " de un total de " + money(p.monto ?? sumaFormas(fs), mon) : ""]],
     tabla: hechas.length > 1 ? {titulo: "Partes pagadas", filas: hechas.map(f => [fmtD(f.fecha), f.tipo + (f.tipo === "Efectivo" && f.desde ? " · " + f.desde : ""), money(f.monto, mon)]), totalLbl: "Total pagado", total: money(monto, mon)} : null,
     recibe: p.proveedor + (per?.cargo ? " · " + per.cargo : ""), conCI: true, ci, aclaracion: true, firmaIzq: "Firma de quien recibe el pago",
@@ -1128,7 +1142,7 @@ function comprobanteCF(id) {
     titulo: ent ? "Comprobante de entrada" : "Comprobante de salida", nro: nroComp(ent ? "RE" : "RS", x.id),
     monto: imp[0][1], moneda: imp[0][0], importes: imp, fecha,
     prefijo: ent ? "Recibí de la caja del restorán" : undefined,
-    porque: (ent ? "para Retiros de caja" : "de Retiros de caja") + (mot ? ", en concepto de: " + mot : ""),
+    porque: ent ? "para Retiros de caja" : "de Retiros de caja", concepto: mot,
     detalle: [["Movimiento", ent ? "Entrada a Retiros de caja" : "Salida de Retiros de caja" + (cfPend(x) ? " (pendiente, reservada)" : "")], ["Total en pesos", x.pesos ? pesos(+x.pesos).replace(/,00$/, "") : ""], ["Total en dólares", x.dolares ? usd(+x.dolares).replace(/,00$/, "") : ""]],
     aclaracion: true,
     ...(ent ? {recibe: admin, recibeLbl: "Recibe", firmaIzq: "Firma de quien entrega la plata", conCI: false}
@@ -1176,7 +1190,7 @@ function comprobanteAdel(id) {
   };
   comprobantePdf({
     titulo: "Comprobante de adelanto de sueldo", nro: nroComp("AD", a.id), monto: a.monto || 0, moneda: "$", fecha: fA,
-    porque: "en concepto de adelanto de sueldo, que se descuenta completo de mi próximo sueldo",
+    porque: "", concepto: "Adelanto de sueldo, que se descuenta completo de mi próximo sueldo",
     detalle: [], cuerpo, aclaracion: true, firmaIzq: "Firma del empleado que recibe el adelanto",
     recibe: nom + (per?.cargo ? " · " + per.cargo : "") + (per?.sector ? " · " + (per.sector === "Sala" ? "Salón" : per.sector) : ""), conCI: true, ci,
     archivo: `comprobante_adelanto_${fA}_${archNom(nom)}`
@@ -1875,8 +1889,8 @@ function cobroPdf(c) {
   const concepto = (c.concepto || "").trim() || "Cena de fin de año", cliente = (c.cliente || "").trim();
   comprobantePdf({
     titulo: "Comprobante de pago", nro: "", monto: k.total, moneda: c.moneda, fecha: c.fecha || "",
-    recibimosDe: cliente || "______________________________________", porque: "en concepto de " + concepto.charAt(0).toLowerCase() + concepto.slice(1),
-    detalle: [["Concepto", concepto]],
+    recibimosDe: cliente || "______________________________________", porque: "", concepto,
+    detalle: [],
     cuerpo: (doc, x, y) => {
       y += 6; doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.text("Detalle", x, y); y += 4.5;
       const cols = [x, x + 70, x + 105, x + 140]; doc.setFontSize(8.5); doc.setFont("helvetica", "normal");
