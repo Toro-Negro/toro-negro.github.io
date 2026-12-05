@@ -1237,8 +1237,8 @@ async function descargarPdfBajas() {
   doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.text("Bajas y liquidaciones", logo ? 40 : 14, 17);
   doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(110);
   doc.text(`${{pendientes: "Pendientes", pagadas: "Pagadas", todas: "Todas"}[ui.bajasFil]} · ${lista.length} ${lista.length === 1 ? "persona" : "personas"} · ${fmtD(today())}`, logo ? 40 : 14, 23); doc.setTextColor(0);
-  const head = ["Persona", "Último día", "Motivo", ...(priv("cuentas") ? ["Banco y cuenta"] : []), "Liquidación", "Fecha de pago", "Monto", "Origen", "Notas"];
-  doc.autoTable({startY: 30, head: [head], body: lista.map(p => { const l = liqDe(p); return [p.nombre, fmtD(p.baja), p.bajaMotivo || "", ...(priv("cuentas") ? [[p.banco, p.cuenta].filter(Boolean).join(" · ")] : []), l.estado === "Pagada" ? "Pagada" : "Pendiente", l.fechaPago ? fmtD(l.fechaPago) : "", l.monto ? pesos(l.monto) : "", l.origen || "", l.notas || ""]; }),
+  const head = ["Persona", "Último día", "Días desde el último día", "Motivo", ...(priv("cuentas") ? ["Banco y cuenta"] : []), "Liquidación", "Fecha de pago", "Monto", "Origen", "Notas"];
+  doc.autoTable({startY: 30, head: [head], body: lista.map(p => { const l = liqDe(p); return [p.nombre, fmtD(p.baja), diasDesdeBaja(p), p.bajaMotivo || "", ...(priv("cuentas") ? [[p.banco, p.cuenta].filter(Boolean).join(" · ")] : []), l.estado === "Pagada" ? "Pagada" : "Pendiente", l.fechaPago ? fmtD(l.fechaPago) : "", l.monto ? pesos(l.monto) : "", l.origen || "", l.notas || ""]; }),
     styles: {fontSize: 8.5, cellPadding: 1.6, overflow: "linebreak"}, headStyles: {fillColor: [40, 36, 32], textColor: 255, fontStyle: "bold"},
     alternateRowStyles: {fillColor: [246, 244, 240]}, margin: {left: 14, right: 14},
     didDrawPage: () => { doc.setFontSize(8); doc.setTextColor(140); doc.text("Toro Negro · Caja y personal", 14, doc.internal.pageSize.getHeight() - 8); doc.text("Página " + doc.internal.getNumberOfPages(), W - 14, doc.internal.pageSize.getHeight() - 8, {align: "right"}); doc.setTextColor(0); }});
