@@ -165,7 +165,7 @@ const S = {cfg: {cotizacion: 41, diasAcreditacion: 15}, ready: {}, canWrite: tru
 COLS.forEach(c => S[c] = []);
 let db = null, dl = true;
 let tab = "resumen";
-const ui = {editing: {}, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resGrupos: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true};
+const ui = {editing: {}, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resGrupos: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true, mpAbierto: null, mpPer: "todo", mpDesde: "", mpHasta: ""};
 
 const TABS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retiros de caja"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["proveedores","Proveedores"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
 
@@ -647,11 +647,9 @@ function vencPill(v) {
 function vCaja() {
   const e = S.movimientos.find(m => m.id === ui.editing.mov) || {};
   const c = cajaTotales();
-  const rows = sortBy([
-    ...S.movimientos.map(m => ({...m, _k: "mov"})),
-    ...S.adelantos.filter(a => a.estado === "Entregado" && !deRetiros(a)).map(a => ({id: a.id, fecha: a.fecha, turno: a.turno, tipo: "Egreso", categoria: "Adelanto de sueldo", concepto: "Adelanto", persona: a.empleado, monto: a.monto, moneda: "$", notas: a.notas, _k: "adel"}))
-  ], "fecha", -1).filter(m => !ui.movSemana || m.fecha >= ui.movSemana);
+  const rows = rowsCaja().filter(m => !ui.movSemana || m.fecha >= ui.movSemana);
   return `
+  ${movPdfCaja("caja")}
   <div class="grid">
     <div class="card tile"><div class="label">Quedan del fondo</div><div class="num">${pesos(c.saldo)}</div>${c.usd ? `<div class="num" style="font-size:1.1em">+ ${usd(c.usd)}</div>` : ""}<div class="note">Plata que te dieron los dueños, guardada en la caja fuerte${c.ajuste ? " · incluye ajuste por arqueo de " + pesos(c.ajuste) : ""}${c.ajusteMov ? " · incluye ajustes de " + pesos(c.ajusteMov) + " (ver movimientos)" : ""}</div></div>
     ${tilesReserva("Fondo de dueños")}
@@ -721,8 +719,9 @@ function arqueoCard(cuenta, saldo, usdSaldo) {
 function vFuerte() {
   const f = fuerteTotales();
   const e = S.cajaFuerte.find(x => x.id === ui.editing.cf) || {};
-  const rows = sortBy([...S.cajaFuerte, ...S.adelantos.filter(a => a.estado === "Entregado" && deRetiros(a)).map(a => ({id: a.id, fecha: a.fecha, tipo: "Salida", pesos: a.monto, motivo: "Adelanto de sueldo: " + a.empleado, _adel: true}))], "fecha", -1);
+  const rows = rowsFuerte();
   return `
+  ${movPdfCaja("fuerte")}
   <div class="grid">
     <div class="card tile"><div class="label">Pesos retirados</div><div class="num">${pesos(f.pesos)}</div><div class="note">Aparte del fondo de dueños</div></div>
     <div class="card tile"><div class="label">Dólares</div><div class="num">${usd(f.usd)}</div><div class="note">a $${nf0.format(S.cfg.cotizacion)} = ${pesos(f.usd * S.cfg.cotizacion)}</div></div>
@@ -746,6 +745,106 @@ function vFuerte() {
   </div>
   ${cardAdelCaja("Retiros de caja")}
   ${arqueoCard("Retiros de caja", f.pesos, f.usd)}`;
+}
+
+/* movimientos de Fondo de dueños y Retiros de caja (los usan la pantalla y el PDF) */
+const rowsCaja = () => sortBy([
+  ...S.movimientos.map(m => ({...m, _k: "mov"})),
+  ...S.adelantos.filter(a => a.estado === "Entregado" && !deRetiros(a)).map(a => ({id: a.id, fecha: a.fecha, turno: a.turno, tipo: "Egreso", categoria: "Adelanto de sueldo", concepto: "Adelanto", persona: a.empleado, monto: a.monto, moneda: "$", notas: a.notas, _k: "adel"}))
+], "fecha", -1);
+const rowsFuerte = () => sortBy([...S.cajaFuerte, ...S.adelantos.filter(a => a.estado === "Entregado" && deRetiros(a)).map(a => ({id: a.id, fecha: a.fecha, tipo: "Salida", pesos: a.monto, motivo: "Adelanto de sueldo: " + a.empleado, _adel: true}))], "fecha", -1);
+
+/* PDF de movimientos por fechas (Fondo de dueños y Retiros de caja) */
+const MP_PER = [["todo", "Todo"], ["ult10", "Últimos 10 días"], ["mes", "Este mes"], ["rango", "Entre fechas"]];
+function mpRango() {
+  const h = today();
+  if (ui.mpPer === "ult10") return {desde: addDays(h, -9), hasta: h};
+  if (ui.mpPer === "mes") return {desde: h.slice(0, 8) + "01", hasta: h};
+  if (ui.mpPer === "rango") return {desde: ui.mpDesde || null, hasta: ui.mpHasta || null};
+  return {desde: null, hasta: null};
+}
+const mpEn = (f, r) => (!r.desde && !r.hasta) || (f && (!r.desde || f >= r.desde) && (!r.hasta || f <= r.hasta));
+const mpRangoTxt = r => !r.desde && !r.hasta ? "Todos los movimientos" : r.desde && r.desde === r.hasta ? "Del " + fmtD(r.desde) : (r.desde ? "Del " + fmtD(r.desde) : "Desde el principio") + (r.hasta ? " al " + fmtD(r.hasta) : " a hoy");
+function mpLista(sec, r) { return (sec === "caja" ? rowsCaja() : rowsFuerte()).filter(x => mpEn(x.fecha, r)).reverse(); }
+function movPdfCaja(sec) {
+  const btn = `<div class="btns" style="justify-content:flex-end;margin:0 0 10px"><button class="b small primary" type="button" data-act="mpAbrir" data-id="${sec}">Descargar PDF movimientos</button></div>`;
+  if (ui.mpAbierto !== sec) return btn;
+  const r = mpRango(), n = mpLista(sec, r).length, malo = ui.mpPer === "rango" && r.desde && r.hasta && r.desde > r.hasta;
+  return `<div class="pdfPreg" style="margin:0 0 12px"><strong>Descargar PDF de movimientos de ${sec === "caja" ? "Fondo de dueños" : "Retiros de caja"}</strong>
+    <div style="display:flex;flex-wrap:wrap;gap:6px 16px;margin:8px 0">${MP_PER.map(([k, l]) => `<label style="display:flex;align-items:center;gap:6px;font-size:14px"><input type="radio" name="mpPer" value="${k}" style="width:auto" ${ui.mpPer === k ? "checked" : ""}> ${l}</label>`).join("")}</div>
+    ${ui.mpPer === "rango" ? `<div class="btns" style="align-items:end;gap:8px 12px;margin:0 0 8px"><label class="fl" style="margin:0">Desde<input id="mpDesde" type="date" value="${esc(ui.mpDesde)}"></label><label class="fl" style="margin:0">Hasta<input id="mpHasta" type="date" value="${esc(ui.mpHasta)}"></label></div>` : ""}
+    <div class="muted small" style="margin:0 0 8px">${malo ? "La fecha desde es posterior a la fecha hasta." : `${mpRangoTxt(r)}: ${n} ${n === 1 ? "movimiento" : "movimientos"}. Al final sale el saldo.`}</div>
+    <div class="btns" style="margin:0"><button class="b small primary" type="button" data-act="mpBajar" data-id="${sec}" ${malo ? "disabled" : ""}>Descargar PDF</button><button class="b small" type="button" data-act="mpCerrar">Cancelar</button></div></div>`;
+}
+// saldo de la cuenta con lo cargado hasta esa fecha inclusive (sin fecha = el saldo de hoy)
+function mpSaldoHasta(sec, hasta) {
+  const calc = () => { if (sec === "caja") { const c = cajaTotales(); return {pesos: c.saldo, usd: c.usd}; } const f = fuerteTotales(); return {pesos: f.pesos, usd: f.usd}; };
+  if (!hasta) return calc();
+  const keep = {movimientos: S.movimientos, adelantos: S.adelantos, cajaFuerte: S.cajaFuerte, arqueos: S.arqueos};
+  try {
+    for (const k in keep) S[k] = (keep[k] || []).filter(x => x.fecha && x.fecha <= hasta);
+    return calc();
+  } finally { Object.assign(S, keep); }
+}
+async function descargarPdfMovs(sec) {
+  const r = mpRango(), hoy = today(), lista = mpLista(sec, r), cuenta = sec === "caja" ? "Fondo de dueños" : "Retiros de caja";
+  if (!lista.length) { toast("No hay movimientos en esas fechas"); return; }
+  toast("Armando el PDF…");
+  try {
+    await cargarScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js");
+    await cargarScript("https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js");
+  } catch (e) { toast("No se pudo cargar el generador de PDF. Probá de nuevo."); return; }
+  const {jsPDF} = window.jspdf, doc = new jsPDF({unit: "mm", format: "a4"}), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  const logo = document.querySelector("img.logo")?.src;
+  if (logo) { try { doc.addImage(logo, "JPEG", 14, 10, 22, 22 * 0.6); } catch (e) {} }
+  doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.text(cuenta + " · Movimientos", logo ? 40 : 14, 17);
+  const ahora = new Date(), hh = String(ahora.getHours()).padStart(2, "0") + ":" + String(ahora.getMinutes()).padStart(2, "0");
+  doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(110);
+  doc.text(`${mpRangoTxt(r)} · ${lista.length} ${lista.length === 1 ? "movimiento" : "movimientos"} · Generado el ${fmtD(hoy)} a las ${hh} h${S.perfil?.nombre ? " por " + S.perfil.nombre : ""}`, logo ? 40 : 14, 23);
+  doc.setTextColor(0);
+  const pend = sec === "caja" ? m => m.estado === "Pendiente de pago" : cfPend;
+  let head, body, colSt;
+  if (sec === "caja") {
+    head = [["Fecha", "Detalle", "Categoría", "Monto"]];
+    body = lista.map(m => { const pg = m._k === "mov" ? pagoDe(m) : null; return [fmtD(m.fecha) + (m.turno ? "\n" + m.turno : ""), [m.persona, [m.concepto, m.notas].filter(Boolean).join(" · ")].filter(Boolean).join("\n") || "—", [m.categoria || "", m._k === "mov" && m.semanaPropina ? semLbl(m.semanaPropina) : "", pg ? "De Pagos: " + (pg.proveedor || "") : "", pend(m) ? "Pendiente de pago (no descuenta)" : ""].filter(Boolean).join("\n"), (m.tipo === "Ingreso" ? "+ " : "- ") + money(m.monto, m.moneda)]; });
+    colSt = {0: {cellWidth: 22}, 1: {cellWidth: "auto"}, 2: {cellWidth: 48}, 3: {cellWidth: 30, halign: "right"}};
+  } else {
+    head = [["Fecha", "Motivo", "Pesos", "Dólares"]];
+    const sg = x => x.tipo === "Salida" ? "- " : "+ ";
+    body = lista.map(x => { const pg = x._adel ? null : pagoDe(x); return [fmtD(x.fecha), [x.motivo || "—", [x.tipo, x._adel ? "" : x.semanaPropina ? semLbl(x.semanaPropina) : "", pg ? "De Pagos: " + (pg.proveedor || "") : "", cfPend(x) ? "Pendiente, reservada (no descuenta)" : ""].filter(Boolean).join(" · ")].join("\n"), x.pesos ? sg(x) + pesos(x.pesos) : "—", x.dolares ? sg(x) + usd(x.dolares) : "—"]; });
+    colSt = {0: {cellWidth: 22}, 1: {cellWidth: "auto"}, 2: {cellWidth: 30, halign: "right"}, 3: {cellWidth: 30, halign: "right"}};
+  }
+  doc.autoTable({
+    startY: 30, head, body,
+    styles: {fontSize: 8.5, cellPadding: 1.8, overflow: "linebreak", valign: "top"},
+    columnStyles: colSt,
+    headStyles: {fillColor: [40, 36, 32], textColor: 255, fontStyle: "bold"},
+    margin: {left: 14, right: 14},
+    didParseCell: d => { if (d.section !== "body") return; const x = lista[d.row.index]; if (d.row.index % 2) d.cell.styles.fillColor = [246, 244, 240]; if (pend(x)) d.cell.styles.textColor = [130, 120, 110]; else if (d.column.index >= (sec === "caja" ? 3 : 2)) d.cell.styles.textColor = (x.tipo === "Ingreso" || x.tipo === "Entrada") ? [30, 120, 60] : [0, 0, 0]; },
+    didDrawPage: d => { doc.setFontSize(8); doc.setTextColor(140); doc.text("Toro Negro · " + cuenta + " · Movimientos", 14, H - 8); doc.text("Página " + doc.internal.getNumberOfPages(), W - 14, H - 8, {align: "right"}); doc.setTextColor(0); }
+  });
+  // resumen: saldo al inicio (si hay fecha desde), entradas y salidas del período, ajustes por arqueo y saldo al final
+  const ok = lista.filter(x => !pend(x)), ent = x => x.tipo === "Ingreso" || x.tipo === "Entrada";
+  const tot = {inP: 0, outP: 0, inU: 0, outU: 0};
+  ok.forEach(x => { if (sec === "caja") { const u = x.moneda === "US$", v = x.monto || 0; tot[(ent(x) ? "in" : "out") + (u ? "U" : "P")] += v; } else { tot[ent(x) ? "inP" : "outP"] += x.pesos || 0; tot[ent(x) ? "inU" : "outU"] += x.dolares || 0; } });
+  const arq = {p: 0, u: 0}; (S.arqueos || []).filter(a => (a.cuenta || "Fondo de dueños") === cuenta && mpEn(a.fecha, r)).forEach(a => { arq.p += (a.contado || 0) - (a.saldoSistema || 0); if (a.contadoUsd != null) arq.u += (a.contadoUsd || 0) - (a.saldoUsd || 0); });
+  const fin = mpSaldoHasta(sec, r.hasta && r.hasta < hoy ? r.hasta : null), ini = r.desde ? mpSaldoHasta(sec, addDays(r.desde, -1)) : null;
+  const conU = !!(tot.inU || tot.outU || arq.u || fin.usd || ini?.usd);
+  const dos = (p, u) => pesos(p) + (conU ? "   ·   " + usd(u) : "");
+  const lin = [];
+  if (ini) lin.push(["Saldo al " + fmtD(addDays(r.desde, -1)), dos(ini.pesos, ini.usd)]);
+  lin.push([sec === "caja" ? "Ingresos del período" : "Entradas del período", dos(tot.inP, tot.inU)]);
+  lin.push([sec === "caja" ? "Egresos del período" : "Salidas del período", dos(tot.outP ? -tot.outP : 0, tot.outU ? -tot.outU : 0)]);
+  if (arq.p || arq.u) lin.push(["Ajustes por arqueo", dos(arq.p, arq.u)]);
+  const finFecha = r.hasta && r.hasta < hoy ? r.hasta : hoy;
+  lin.push(["Saldo al " + fmtD(finFecha), dos(fin.pesos, fin.usd), true]);
+  let y = doc.lastAutoTable.finalY + 8;
+  if (y + lin.length * 6 + 8 > H - 14) { doc.addPage(); y = 20; }
+  doc.setFontSize(10);
+  lin.forEach(([l, v, b], i) => { if (b) { doc.setDrawColor(40, 36, 32); doc.line(W - 110, y + i * 6 - 4.2, W - 14, y + i * 6 - 4.2); } doc.setFont("helvetica", b ? "bold" : "normal"); doc.text(l, W - 110, y + i * 6); doc.text(v, W - 14, y + i * 6, {align: "right"}); });
+  if (lista.some(pend)) { doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(110); doc.text("Los movimientos en gris están pendientes y no se descuentan del saldo.", W - 14, y + lin.length * 6 + 2, {align: "right"}); doc.setTextColor(0); }
+  const nom = (sec === "caja" ? "fondo_de_duenos" : "retiros_de_caja") + "_movimientos_" + (r.desde || r.hasta ? (r.desde || "inicio") + "_a_" + (r.hasta || hoy) : "todo");
+  doc.save(nom + ".pdf");
 }
 
 /* desglose de adelantos por empleado (ficha, pestaña Adelantos y cajas) */
@@ -1810,7 +1909,7 @@ function vAjustes() {
 /* ---------- eventos ---------- */
 document.addEventListener("click", async ev => {
   const tb = ev.target.closest("[data-tab]");
-  if (tb) { if (Object.keys(ui.notaDraft).length) guardarNotas(); tab = tb.dataset.tab; ui.editing = {}; ui.bajaSel = null; ui.pdfPreg = false; ui.notaEdit = null; ui.provEditar = false; if (ui.provSel === "nuevo") ui.provSel = null; render(); window.scrollTo(0, 0); return; }
+  if (tb) { if (Object.keys(ui.notaDraft).length) guardarNotas(); tab = tb.dataset.tab; ui.editing = {}; ui.bajaSel = null; ui.pdfPreg = false; ui.mpAbierto = null; ui.notaEdit = null; ui.provEditar = false; if (ui.provSel === "nuevo") ui.provSel = null; render(); window.scrollTo(0, 0); return; }
   const el = ev.target.closest("[data-act]"); if (!el) return;
   const id = el.dataset.id, act = el.dataset.act;
   const conf = async (fn) => { if (el.dataset.confirm) { await fn(); } else { el.dataset.confirm = "1"; el.textContent = "¿Seguro? Tocá de nuevo"; setTimeout(() => { if (el.isConnected) { delete el.dataset.confirm; el.textContent = "Borrar"; } }, 3000); } };
@@ -1885,6 +1984,9 @@ document.addEventListener("click", async ev => {
     case "pdfTemasCerrar": ui.temasPdfPreg = false; render(); break;
     case "pdfPagos": if (!(await guardarNotas())) { toast("Hay notas sin guardar, probá de nuevo"); break; } ui.pdfPreg = false; render(); descargarPdfPagos(); break;
     case "pdfPreg": ui.pdfPreg = !ui.pdfPreg; render(); break;
+    case "mpAbrir": ui.mpAbierto = ui.mpAbierto === id ? null : id; render(); break;
+    case "mpCerrar": ui.mpAbierto = null; render(); break;
+    case "mpBajar": ui.mpAbierto = null; render(); descargarPdfMovs(id); break;
     case "pdfPregCerrar": ui.pdfPreg = false; render(); break;
     case "notaEditar": { ev.stopPropagation?.(); if (ui.notaEdit && ui.notaEdit !== id) await guardarNota(ui.notaEdit); ui.notaEdit = id; render(); const t = document.getElementById("nt_" + id); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } break; }
     case "notaGuardar": { ev.stopPropagation?.(); if (await guardarNota(id)) { ui.notaEdit = null; render(); toast("Nota guardada"); } break; }
@@ -2101,6 +2203,8 @@ document.addEventListener("change", async ev => {
   else if (t.id === "pgEst") { await guardarNotas(); ui.pagosEstado = t.value; render(); }
   else if (t.id === "pdfConNotas") { ui.pdfConNotas = t.checked; }
   else if (t.id === "pdfConNov") { ui.pdfConNov = t.checked; }
+  else if (t.name === "mpPer") { ui.mpPer = t.value; if (t.value === "rango" && !ui.mpDesde && !ui.mpHasta) { ui.mpDesde = today().slice(0, 8) + "01"; ui.mpHasta = today(); } render(); }
+  else if (t.id === "mpDesde" || t.id === "mpHasta") { ui[t.id] = t.value; render(); }
   else if (t.id === "pfDesde" || t.id === "pfHasta") { ui.pagoFecha = {...(ui.pagoFecha || {}), [t.id === "pfDesde" ? "desde" : "hasta"]: t.value}; render(); }
   else if (t.id === "temasEst") { ui.temasEstado = t.value; render(); }
   else if (t.id === "semPick" && t.value) { ui.semana = monday(t.value); render(); }
