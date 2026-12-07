@@ -171,9 +171,13 @@ const TABS = [["resumen","Resumen"],["caja","Fondo de dueños"],["fuerte","Retir
 
 /* ---------- cálculos ---------- */
 const enPesos = (monto, moneda, cot) => moneda === "US$" ? (monto || 0) * (cot || S.cfg.cotizacion) : (monto || 0);
+/* importes de una línea del Fondo de dueños: monto en su moneda y, si lleva las dos monedas, los dólares aparte en "dolares" */
+const movImp = m => m.moneda === "US$" ? {p: 0, u: m.monto || 0} : {p: m.monto || 0, u: m.dolares || 0};
+const movEq = m => { const i = movImp(m); return i.p + i.u * (m.cotizacion || S.cfg.cotizacion); };
+const movMonto = (m, sg) => { const i = movImp(m); return [i.p ? (sg || "") + pesos(i.p) : "", i.u ? (sg || "") + usd(i.u) : ""].filter(Boolean); };
 function cajaTotales(desde) {
   let ing = 0, egr = 0, ajm = 0, us = 0;
-  S.movimientos.forEach(m => { if (desde && m.fecha < desde) return; if (m.estado === "Pendiente de pago") return; if (m.moneda === "US$") { us += (m.tipo === "Ingreso" ? 1 : -1) * (m.monto || 0); return; } const v = m.monto || 0; if (m.categoria === "Ajuste") ajm += m.tipo === "Ingreso" ? v : -v; else if (m.tipo === "Ingreso") ing += v; else egr += v; });
+  S.movimientos.forEach(m => { if (desde && m.fecha < desde) return; if (m.estado === "Pendiente de pago") return; if (m.moneda === "US$") { us += (m.tipo === "Ingreso" ? 1 : -1) * (m.monto || 0); return; } if (m.dolares) us += (m.tipo === "Ingreso" ? 1 : -1) * m.dolares; const v = m.monto || 0; if (m.categoria === "Ajuste") ajm += m.tipo === "Ingreso" ? v : -v; else if (m.tipo === "Ingreso") ing += v; else egr += v; });
   let adel = 0;
   S.adelantos.forEach(a => { if (a.estado !== "Entregado" || deRetiros(a)) return; if (desde && a.fecha < desde) return; adel += a.monto || 0; });
   const ajA = desde ? {pesos: 0, usd: 0} : ajusteArq("Fondo de dueños"), aj = ajA.pesos;
@@ -297,7 +301,9 @@ function reservas(fuente) {
   S.pagos.forEach(p => formasDe(p).forEach((f, i) => { if (esReserva(f)) add({k: "pago:" + p.id + ":" + i, tipo: "pago", id: p.id, pagoId: p.id, i, fuente: f.desde, monto: Number(f.monto) || 0, moneda: p.moneda === "US$" ? "US$" : "$", para: (f.para || "").trim() || [p.proveedor, p.concepto].filter(Boolean).join(" · "), quien: p.proveedor || "", fecha: f.fecha || p.vencimiento || null, hecha: !!f.hecha, pago: p}); }));
   S.adelantos.forEach(a => { if (a.estado !== "Entregado" && a.monto) add({k: "adel:" + a.id, tipo: "adel", id: a.id, fuente: a.origen || "Fondo de dueños", monto: a.monto, moneda: "$", para: "Adelanto a " + (a.empleado || "") + (a.notas ? " · " + a.notas : ""), quien: a.empleado || "", fecha: a.fecha || null, hecha: false, reg: a}); });
   S.movimientos.forEach(m => { const pend = m.tipo === "Egreso" && m.estado === "Pendiente de pago"; if (!m.monto || !(pend || (m.tipo === "Egreso" && m.semanaPropina))) return;
-    add({k: "mov:" + m.id, tipo: "mov", id: m.id, fuente: "Fondo de dueños", monto: m.monto, moneda: m.moneda === "US$" ? "US$" : "$", para: m.semanaPropina ? semLbl(m.semanaPropina) : [m.concepto, m.categoria].filter(Boolean).join(" · ") || "Gasto", quien: m.semanaPropina ? "" : m.persona || "", fecha: m.fecha || null, hecha: !pend, reg: m, prop: m.semanaPropina || null}); });
+    const bm = {tipo: "mov", id: m.id, fuente: "Fondo de dueños", para: m.semanaPropina ? semLbl(m.semanaPropina) : [m.concepto, m.categoria].filter(Boolean).join(" · ") || "Gasto", quien: m.semanaPropina ? "" : m.persona || "", fecha: m.fecha || null, hecha: !pend, reg: m, prop: m.semanaPropina || null};
+    add({...bm, k: "mov:" + m.id, monto: m.monto, moneda: m.moneda === "US$" ? "US$" : "$"});
+    if (m.moneda !== "US$" && m.dolares) add({...bm, k: "mov:" + m.id + ":u", monto: m.dolares, moneda: "US$"}); });
   S.cajaFuerte.forEach(x => { if (x.tipo !== "Salida" || !(cfPend(x) || x.estado === "Hecha" || x.semanaPropina)) return;
     const base = {tipo: "cf", id: x.id, fuente: "Retiros de caja", para: x.semanaPropina ? semLbl(x.semanaPropina) : x.motivo || "Salida", quien: "", fecha: x.fecha || null, hecha: !cfPend(x), reg: x, prop: x.semanaPropina || null};
     if (x.pesos) add({...base, k: "cf:" + x.id + ":$", monto: x.pesos, moneda: "$"});
@@ -618,7 +624,7 @@ function vResumen() {
   const ps = semanaPropina(monday(today()));
   return `
   <div class="grid">
-    ${niv("caja") ? `<div class="card tile"><div class="label">Fondo de dueños</div><div class="num">${pesos(c.saldo)}</div>${c.usd ? `<div class="num" style="font-size:1.1em">+ ${usd(c.usd)}</div>` : ""}<div class="note">Quedan de ${pesos(c.ing)} recibidos · gastado ${pesos(c.egr)}${c.ajuste ? " · ajuste por arqueo " + pesos(c.ajuste) : ""}${c.ajusteMov ? " · ajustes " + pesos(c.ajusteMov) : ""}${movPend().length ? " · " + pesos(movPend().reduce((t, m) => t + enPesos(m.monto, m.moneda, m.cotizacion), 0)) + " por pagar" : ""}</div>${notaRes("Fondo de dueños")}</div>` : ""}
+    ${niv("caja") ? `<div class="card tile"><div class="label">Fondo de dueños</div><div class="num">${pesos(c.saldo)}</div>${c.usd ? `<div class="num" style="font-size:1.1em">+ ${usd(c.usd)}</div>` : ""}<div class="note">Quedan de ${pesos(c.ing)} recibidos · gastado ${pesos(c.egr)}${c.ajuste ? " · ajuste por arqueo " + pesos(c.ajuste) : ""}${c.ajusteMov ? " · ajustes " + pesos(c.ajusteMov) : ""}${movPend().length ? " · " + pesos(movPend().reduce((t, m) => t + movEq(m), 0)) + " por pagar" : ""}</div>${notaRes("Fondo de dueños")}</div>` : ""}
     ${niv("fuerte") ? `<div class="card tile"><div class="label">Retiros de caja</div><div class="num">${pesos(f.pesos)}</div><div class="note">y ${usd(f.usd)} · total ${pesos(f.equiv)} a $${nf0.format(S.cfg.cotizacion)}</div>${notaRes("Retiros de caja")}</div>` : ""}
     ${niv("adelantos") ? `<div class="card tile"><div class="label">Adelantos a descontar</div><div class="num">${pesos(adel)}</div><div class="note">${pendEnt.length ? pendEnt.length + " sin entregar (" + pesos(pendEnt.reduce((s,a)=>s+(a.monto||0),0)) + ")" : "Todos entregados"}</div></div>` : ""}
     ${niv("pagos") ? `<div class="card tile"><div class="label">Deuda pendiente</div><div class="num">${pesos(deudaP)}</div><div class="note">y ${usd(deudaU)} · ${pend.length} pagos</div></div>` : ""}
@@ -655,25 +661,23 @@ function vCaja() {
     ${tilesReserva("Fondo de dueños")}
     <div class="card tile"><div class="label">Recibido</div><div class="num pos">${pesos(c.ing)}</div>${c.ajusteMov ? `<div class="note">Aportes de los dueños. El ajuste de ${pesos(c.ajusteMov)} va aparte, en movimientos.</div>` : ""}</div>
     <div class="card tile"><div class="label">Egresos</div><div class="num neg">${pesos(c.egr)}</div><div class="note">Incluye ${pesos(c.adel)} de adelantos</div></div>
-    <div class="card tile"><div class="label">Gastos pendientes de pago</div><div class="num">${pesos(movPend().reduce((t, m) => t + enPesos(m.monto, m.moneda, m.cotizacion), 0))}</div><div class="note">${movPend().length ? movPend().length + " sin pagar, no se descuentan todavía" : "Ninguno"}</div></div>
+    <div class="card tile"><div class="label">Gastos pendientes de pago</div><div class="num">${pesos(movPend().reduce((t, m) => t + movEq(m), 0))}</div><div class="note">${movPend().length ? movPend().length + " sin pagar, no se descuentan todavía" : "Ninguno"}</div></div>
   </div>
   ${cardReservas("Fondo de dueños")}
   ${plegCard("mov", e.id ? "Editar movimiento" : "Nuevo movimiento", !!e.id)}
     <form class="f" id="fMov">
       <label class="fl">Fecha<input id="m_fecha" name="fecha" type="date" required value="${esc(e.fecha || today())}"></label>
-      <label class="fl">Turno<select id="m_turno" name="turno">${opts(["Día","Noche"], e.turno || (new Date().getHours() < 17 ? "Día" : "Noche"))}</select></label>
-      <label class="fl">Tipo<select id="m_tipo" name="tipo">${opts(["Egreso","Ingreso"], e.tipo || "Egreso")}</select></label>
-      <label class="fl">Categoría<select id="m_cat" name="categoria">${opts(catsAll(), e.categoria || "Jornal")}<option value="__nuevo">+ Otra categoría…</option></select></label>
+      <label class="fl">Tipo<select id="m_tipo" name="tipo">${[["Ingreso","Entrada"],["Egreso","Salida"]].map(([v, l]) => `<option value="${v}" ${(e.tipo || "Ingreso") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label class="fl" id="m_estL" ${(e.tipo || "Ingreso") === "Egreso" ? "" : "hidden"}>Estado<select id="m_estado" name="estado">${[["Pagado","Hecha"],["Pendiente de pago","Pendiente"]].map(([v, l]) => `<option value="${v}" ${(e.estado || "Pagado") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label class="fl">Pesos<input id="m_p" name="pesos" inputmode="decimal" value="${movImp(e).p || ""}"></label>
+      <label class="fl">Dólares<input id="m_u" name="dolares" inputmode="decimal" value="${movImp(e).u || ""}"></label>
+      <label class="fl wide">Motivo<input id="m_concepto" name="concepto" required value="${esc(e.concepto || "")}" placeholder="Aporte de los dueños, pago de jornal…"></label>
+      <label class="fl">Categoría<select id="m_cat" name="categoria">${opts(catsAll(), e.categoria || "Aporte de socio")}<option value="__nuevo">+ Otra categoría…</option></select></label>
       <label class="fl" id="m_catNuevaL" hidden>Nombre de la categoría nueva<input id="m_catNueva" name="catNueva"></label>
-      <label class="fl">Persona o proveedor<input id="m_persona" name="persona" list="dlPersonas" value="${esc(e.persona || "")}"></label>
-      <label class="fl">Concepto<input id="m_concepto" name="concepto" value="${esc(e.concepto || "")}"></label>
-      <label class="fl">Monto<input id="m_monto" name="monto" inputmode="decimal" required value="${e.monto ?? ""}"></label>
-      <label class="fl">Moneda<select id="m_moneda" name="moneda">${opts(["$","US$"], e.moneda || "$")}</select></label>
-      <label class="fl">Estado<select id="m_estado" name="estado">${opts(["Pagado","Pendiente de pago"], e.estado || "Pagado")}</select></label>
-      <label class="fl">Forma de pago<select id="m_fp" name="formaPago">${opts(["Efectivo","Transferencia","Cheque","Tarjeta"], e.formaPago || "Efectivo")}</select></label>
-      <label class="fl wide">Notas<input id="m_notas" name="notas" value="${esc(e.notas || "")}"></label>
+      <label class="fl">Persona (quién entrega o recibe)<input id="m_persona" name="persona" list="dlPersonas" value="${esc(e.persona || "")}"></label>
+      ${e.notas ? `<p class="muted small wide" style="margin:0">Notas: ${esc(e.notas)}</p>` : ""}
       ${notaVinc(e)}
-      <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Agregar movimiento"}</button>${e.id ? `<button class="b" type="button" data-act="cancelMov">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delMov" data-id="${e.id}">Borrar</button>` : ""}<span class="muted small">Los adelantos se cargan en la pestaña Adelantos. Si escribís una persona o proveedor que no está en la lista, queda anotado para pasar a Drive.</span></div>
+      <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Registrar"}</button>${e.id ? `<button class="b" type="button" data-act="compMov" data-id="${e.id}">Comprobante (PDF)</button><button class="b" type="button" data-act="cancelMov">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delMov" data-id="${e.id}">Borrar</button>` : ""}<span class="muted small">Acá va la plata de los dueños: lo que traen (entrada) y lo que sale de ese fondo (salida). Los retiros de la caja del restorán van en Retiros de caja, y los adelantos en la pestaña Adelantos. Si escribís una persona o proveedor que no está en la lista, queda anotado para pasar a Drive.</span></div>
       ${avisoBorrar("mov", e.id)}
     </form>
     <datalist id="dlPersonas">${[...new Set([...S.personal.map(p => p.nombre), ...S.pagos.map(p => p.proveedor)].filter(Boolean))].sort().map(n => `<option value="${esc(n)}">`).join("")}</datalist>
@@ -681,8 +685,8 @@ function vCaja() {
   <div class="card">
     <div class="toolbar"><h3 style="margin:0">Movimientos</h3>
       <select id="movSemana" aria-label="Período"><option value="">Todos</option><option value="${monday(today())}" ${ui.movSemana === monday(today()) ? "selected" : ""}>Esta semana</option><option value="${today()}" ${ui.movSemana === today() ? "selected" : ""}>Hoy</option></select></div>
-    ${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Fecha</th><th>Detalle</th><th>Categoría</th><th class="n">Monto</th></tr></thead><tbody>
-    ${rows.map(m => `<tr class="click" data-act="${m._k === "mov" ? "editMov" : "goAdel"}" data-id="${m.id}"><td>${fmtD(m.fecha)}${m.turno ? `<div class="muted small">${esc(m.turno)}</div>` : ""}</td><td>${esc(m.persona || "")}<div class="muted small">${esc([m.concepto, m.notas].filter(Boolean).join(" · "))}</div></td><td><span class="pill ${m.tipo === "Ingreso" ? "good" : "mute"}">${esc(m.categoria)}</span>${m._k === "mov" ? tagPago(m) + tagProp(m) : ""}${m.estado === "Pendiente de pago" ? ` <span class="pill warn">Pendiente de pago</span>` : ""}</td><td class="n ${m.tipo === "Ingreso" ? "pos" : ""}">${m.tipo === "Ingreso" ? "+" : "−"} ${money(m.monto, m.moneda)}${m.estado === "Pendiente de pago" ? `<div style="margin-top:4px"><button class="b small" data-act="pagarMov" data-id="${m.id}" ${roOnly(3)}>Marcar pagado</button></div>` : ""}</td></tr>`).join("")}
+    ${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Fecha</th><th>Detalle</th><th>Categoría</th><th class="n">Monto</th><th></th></tr></thead><tbody>
+    ${rows.map(m => `<tr class="click" data-act="${m._k === "mov" ? "editMov" : "goAdel"}" data-id="${m.id}"><td>${fmtD(m.fecha)}${m.turno ? `<div class="muted small">${esc(m.turno)}</div>` : ""}</td><td>${esc(m.persona || "")}<div class="muted small">${esc([m.concepto, m.notas].filter(Boolean).join(" · "))}</div></td><td><span class="pill ${m.tipo === "Ingreso" ? "good" : "bad"}">${m.tipo === "Ingreso" ? "Entrada" : "Salida"}</span> <span class="pill mute">${esc(m.categoria)}</span>${m._k === "mov" ? tagPago(m) + tagProp(m) : ""}${m.estado === "Pendiente de pago" ? ` <span class="pill warn">Pendiente de pago</span>` : ""}</td><td class="n ${m.tipo === "Ingreso" ? "pos" : ""}">${movMonto(m, m.tipo === "Ingreso" ? "+ " : "− ").join("<br>")}${m.estado === "Pendiente de pago" ? `<div style="margin-top:4px"><button class="b small" data-act="pagarMov" data-id="${m.id}" ${roOnly(3)}>Marcar pagado</button></div>` : ""}</td><td class="n"><button class="b small" type="button" data-act="${m._k === "mov" ? "compMov" : "compAdel"}" data-id="${m.id}" title="Bajar el comprobante en PDF para firmar">Comprobante</button></td></tr>`).join("")}
     </tbody></table></div>` : `<div class="empty">No hay movimientos en este período. Cargá el primero con el formulario de arriba.</div>`}
   </div>
   ${cardAdelCaja("Fondo de dueños")}
@@ -806,7 +810,7 @@ async function descargarPdfMovs(sec) {
   let head, body, colSt;
   if (sec === "caja") {
     head = [["Fecha", "Detalle", "Categoría", "Monto"]];
-    body = lista.map(m => { const pg = m._k === "mov" ? pagoDe(m) : null; return [fmtD(m.fecha) + (m.turno ? "\n" + m.turno : ""), [m.persona, [m.concepto, m.notas].filter(Boolean).join(" · ")].filter(Boolean).join("\n") || "—", [m.categoria || "", m._k === "mov" && m.semanaPropina ? semLbl(m.semanaPropina) : "", pg ? "De Pagos: " + (pg.proveedor || "") : "", pend(m) ? "Pendiente de pago (no descuenta)" : ""].filter(Boolean).join("\n"), (m.tipo === "Ingreso" ? "+ " : "- ") + money(m.monto, m.moneda)]; });
+    body = lista.map(m => { const pg = m._k === "mov" ? pagoDe(m) : null; return [fmtD(m.fecha) + (m.turno ? "\n" + m.turno : ""), [m.persona, [m.concepto, m.notas].filter(Boolean).join(" · ")].filter(Boolean).join("\n") || "—", [m.categoria || "", m._k === "mov" && m.semanaPropina ? semLbl(m.semanaPropina) : "", pg ? "De Pagos: " + (pg.proveedor || "") : "", pend(m) ? "Pendiente de pago (no descuenta)" : ""].filter(Boolean).join("\n"), movMonto(m, m.tipo === "Ingreso" ? "+ " : "- ").join("\n")]; });
     colSt = {0: {cellWidth: 22}, 1: {cellWidth: "auto"}, 2: {cellWidth: 48}, 3: {cellWidth: 30, halign: "right"}};
   } else {
     head = [["Fecha", "Motivo", "Pesos", "Dólares"]];
@@ -826,7 +830,7 @@ async function descargarPdfMovs(sec) {
   // resumen: saldo al inicio (si hay fecha desde), entradas y salidas del período, ajustes por arqueo y saldo al final
   const ok = lista.filter(x => !pend(x)), ent = x => x.tipo === "Ingreso" || x.tipo === "Entrada";
   const tot = {inP: 0, outP: 0, inU: 0, outU: 0};
-  ok.forEach(x => { if (sec === "caja") { const u = x.moneda === "US$", v = x.monto || 0; tot[(ent(x) ? "in" : "out") + (u ? "U" : "P")] += v; } else { tot[ent(x) ? "inP" : "outP"] += x.pesos || 0; tot[ent(x) ? "inU" : "outU"] += x.dolares || 0; } });
+  ok.forEach(x => { if (sec === "caja") { const i = movImp(x); tot[ent(x) ? "inP" : "outP"] += i.p; tot[ent(x) ? "inU" : "outU"] += i.u; } else { tot[ent(x) ? "inP" : "outP"] += x.pesos || 0; tot[ent(x) ? "inU" : "outU"] += x.dolares || 0; } });
   const arq = {p: 0, u: 0}; (S.arqueos || []).filter(a => (a.cuenta || "Fondo de dueños") === cuenta && mpEn(a.fecha, r)).forEach(a => { arq.p += (a.contado || 0) - (a.saldoSistema || 0); if (a.contadoUsd != null) arq.u += (a.contadoUsd || 0) - (a.saldoUsd || 0); });
   const fin = mpSaldoHasta(sec, r.hasta && r.hasta < hoy ? r.hasta : null), ini = r.desde ? mpSaldoHasta(sec, addDays(r.desde, -1)) : null;
   const conU = !!(tot.inU || tot.outU || arq.u || fin.usd || ini?.usd);
@@ -1148,6 +1152,27 @@ function comprobanteCF(id) {
     ...(ent ? {recibe: admin, recibeLbl: "Recibe", firmaIzq: "Firma de quien entrega la plata", conCI: false}
             : {recibe: quien ? quien + (per?.cargo ? " · " + per.cargo : "") : "________________________________", firmaIzq: "Firma de quien recibe la plata", conCI: true, ci}),
     archivo: `comprobante_${ent ? "entrada" : "salida"}_retiros_${fecha}_${archNom(quien || mot).slice(0, 40)}`
+  });
+}
+/* comprobante de una entrada o salida del Fondo de dueños (mismo formato que el de Retiros de caja) */
+function comprobanteMov(id) {
+  const x = S.movimientos.find(m => m.id === id); if (!x) return;
+  const i = movImp(x), imp = [i.p ? ["$", i.p] : null, i.u ? ["US$", i.u] : null].filter(Boolean);
+  if (!imp.length) { toast("El movimiento no tiene monto"); return; }
+  const ent = x.tipo === "Ingreso", fecha = x.fecha || today(), pg = pagoDe(x), pend = x.estado === "Pendiente de pago";
+  const quien = (x.persona || pg?.proveedor || "").trim(), per = quien && perDeNombre(quien), ci = per && priv("documentos") ? (per.documento || "").trim() : "";
+  const mot = [(x.concepto || "").trim(), x.categoria && norm(x.categoria) !== norm(x.concepto || "") ? x.categoria : ""].filter(Boolean).join(" · ");
+  const admin = (S.perfil?.nombre || "") + " (administración)";
+  comprobantePdf({
+    titulo: ent ? "Comprobante de entrada" : "Comprobante de salida", nro: nroComp(ent ? "FE" : "FS", x.id),
+    monto: imp[0][1], moneda: imp[0][0], importes: imp, fecha,
+    prefijo: ent ? "Recibí de " + (quien || "los dueños (Fernando / Richard)") : undefined,
+    porque: ent ? "para el Fondo de dueños" : "del Fondo de dueños", concepto: mot,
+    detalle: [["Movimiento", ent ? "Entrada al Fondo de dueños" : "Salida del Fondo de dueños" + (pend ? " (pendiente, reservada)" : "")], ["Total en pesos", i.p ? pesos(i.p).replace(/,00$/, "") : ""], ["Total en dólares", i.u ? usd(i.u).replace(/,00$/, "") : ""]],
+    aclaracion: true,
+    ...(ent ? {recibe: admin, recibeLbl: "Recibe", firmaIzq: "Firma de quien entrega la plata", conCI: false}
+            : {recibe: quien ? quien + (per?.cargo ? " · " + per.cargo : "") : "________________________________", firmaIzq: "Firma de quien recibe la plata", conCI: true, ci}),
+    archivo: `comprobante_${ent ? "entrada" : "salida"}_fondo_${fecha}_${archNom(quien || mot).slice(0, 40)}`
   });
 }
 function comprobanteAdel(id) {
@@ -1982,6 +2007,7 @@ document.addEventListener("click", async ev => {
     case "delCobro": ev.stopPropagation?.(); conf(async () => { await remove("cobros", id); if (ui.cobro?.id === id) ui.cobro = {...ui.cobro, id: null}; render(); }); break;
     case "compAdel": comprobanteAdel(id); break;
     case "compCF": comprobanteCF(id); break;
+    case "compMov": comprobanteMov(id); break;
     case "goProp": tab = "propinas"; ui.semana = id; ui.editing = {}; ui.resFicha = null; render(); $("#propPago")?.scrollIntoView({block: "start"}); break;
     case "propParte": { const r = reservas().find(x => x.k === id); if (!r) break; tab = tabFuente(r.fuente); ui.editing = {}; ui.resFicha = r.k; render(); $("#resCard")?.scrollIntoView({block: "start"}); break; }
     case "newPer": ui.editing.per = "nuevo"; render(); $("#fPer input[name=nombre]")?.focus(); break;
@@ -2084,12 +2110,16 @@ document.addEventListener("submit", async ev => {
   if (f.id === "fCobro") { comprobanteCobro(); return; }
   if (f.id === "fProv") { await guardarProveedor(d); return; }
   if (f.id === "fMov") {
-    const monto = numIn(d.monto); if (monto == null || monto <= 0) { toast("Poné un monto válido"); return; }
+    const p = numIn(d.pesos) || 0, u = numIn(d.dolares) || 0;
+    if (p < 0 || u < 0 || (!p && !u)) { toast("Poné un monto en pesos o en dólares"); return; }
     if (d.categoria === "__nuevo") { d.categoria = (d.catNueva || "").trim(); if (!d.categoria) { toast("Poné el nombre de la categoría nueva"); return; } if (!catsAll().map(norm).includes(norm(d.categoria))) await marcarNuevo("Categoría", d.categoria, "Fondo de dueños"); }
     if (d.persona.trim() && !conocidos().has(norm(d.persona))) await marcarNuevo("Persona o proveedor", d.persona.trim(), "Fondo de dueños");
     const old = S.movimientos.find(m => m.id === ui.editing.mov) || {};
-    const rec = {fecha: d.fecha, turno: d.turno, tipo: d.tipo, categoria: d.categoria, concepto: d.concepto.trim(), persona: d.persona.trim(), monto, moneda: d.moneda, cotizacion: d.moneda === "US$" ? (old.cotizacion || S.cfg.cotizacion) : null, formaPago: d.formaPago, estado: d.tipo === "Ingreso" ? "Pagado" : (d.estado || "Pagado"), notas: d.notas.trim(), cargadoPor: old.cargadoPor || S.perfil?.nombre || ""};
-    const avM = rec.tipo === "Egreso" && rec.estado === "Pendiente de pago" ? avisoReserva("Fondo de dueños", monto, rec.moneda, ui.editing.mov) : "";
+    // solo pesos: monto en $ · solo dólares: monto en US$ · las dos: monto en $ y los dólares en "dolares"
+    const soloU = !p, monto = soloU ? u : p, moneda = soloU ? "US$" : "$";
+    const rec = {fecha: d.fecha, turno: old.turno || (new Date().getHours() < 17 ? "Día" : "Noche"), tipo: d.tipo, categoria: d.categoria, concepto: d.concepto.trim(), persona: d.persona.trim(), monto, moneda, cotizacion: u ? (old.cotizacion || S.cfg.cotizacion) : null, formaPago: old.formaPago || "Efectivo", estado: d.tipo === "Ingreso" ? "Pagado" : (d.estado || "Pagado"), notas: old.notas || "", cargadoPor: old.cargadoPor || S.perfil?.nombre || ""};
+    if ((p && u) || old.dolares) rec.dolares = p && u ? u : null;
+    const avM = rec.tipo === "Egreso" && rec.estado === "Pendiente de pago" ? [avisoReserva("Fondo de dueños", p, "$", ui.editing.mov), avisoReserva("Fondo de dueños", u, "US$", ui.editing.mov)].filter(Boolean).join(" y ") : "";
     if (old.pagoId) rec.pagoId = old.pagoId;
     if (old.semanaPropina) rec.semanaPropina = old.semanaPropina;
     if (await save("movimientos", ui.editing.mov, rec)) {
@@ -2207,6 +2237,7 @@ document.addEventListener("change", async ev => {
   if (t.id === "pg_est") { document.querySelectorAll(".pgPag").forEach(x => x.hidden = t.value !== "Pagado" || (x.id === "pg_desdeNL" && $("#pg_desde").value !== "__nuevo")); resRefresh(); }
   else if (t.id === "pg_res") resRefresh();
   else if (t.id === "cf_tipo") $("#cf_estL").hidden = t.value !== "Salida";
+  else if (t.id === "m_tipo") $("#m_estL").hidden = t.value !== "Egreso";
   else if (t.id === "pg_desde") { $("#pg_desdeNL").hidden = t.value !== "__nuevo"; if (t.value === "__nuevo") $("#pg_desdeN").focus(); }
   else if (t.id === "ad_emp") { ui.adelPara = t.value || null; }
   else if (t.id === "m_cat") { $("#m_catNuevaL").hidden = t.value !== "__nuevo"; if (t.value === "__nuevo") $("#m_catNueva").focus(); }
