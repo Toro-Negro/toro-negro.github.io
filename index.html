@@ -179,7 +179,7 @@ function cajaTotales(desde) {
   let ing = 0, egr = 0, ajm = 0, us = 0;
   S.movimientos.forEach(m => { if (desde && m.fecha < desde) return; if (m.estado === "Pendiente de pago") return; if (m.moneda === "US$") { us += (m.tipo === "Ingreso" ? 1 : -1) * (m.monto || 0); return; } if (m.dolares) us += (m.tipo === "Ingreso" ? 1 : -1) * m.dolares; const v = m.monto || 0; if (m.categoria === "Ajuste") ajm += m.tipo === "Ingreso" ? v : -v; else if (m.tipo === "Ingreso") ing += v; else egr += v; });
   let adel = 0;
-  S.adelantos.forEach(a => { if (a.estado !== "Entregado" || deRetiros(a)) return; if (desde && a.fecha < desde) return; adel += a.monto || 0; });
+  S.adelantos.forEach(a => { if (a.estado !== "Entregado" || !deFondo(a)) return; if (desde && a.fecha < desde) return; adel += a.monto || 0; });
   const ajA = desde ? {pesos: 0, usd: 0} : ajusteArq("Fondo de dueños"), aj = ajA.pesos;
   return {ing, egr: egr + adel, adel, ajuste: aj, ajusteMov: ajm, saldo: ing - egr - adel + aj + ajm, usd: us + ajA.usd};
 }
@@ -189,6 +189,9 @@ function ajusteArq(cuenta) {
   return {pesos, usd};
 }
 const deRetiros = a => a.origen === "Retiros de caja";
+/* adelantos: Transferencia bancaria u Otros no tocan el Fondo de dueños ni Retiros de caja */
+const ADEL_ORIGEN = ["Fondo de dueños", "Retiros de caja", "Transferencia bancaria", "Otros"];
+const deFondo = a => (a.origen || "Fondo de dueños") === "Fondo de dueños";
 const movPend = () => S.movimientos.filter(m => m.estado === "Pendiente de pago");
 function fuerteTotales() {
   let p = 0, u = 0;
@@ -299,7 +302,7 @@ const cfPend = x => x.tipo === "Salida" && x.estado === "Pendiente";
 function reservas(fuente) {
   const out = [], add = r => { if (!fuente || r.fuente === fuente) out.push(r); };
   S.pagos.forEach(p => formasDe(p).forEach((f, i) => { if (esReserva(f)) add({k: "pago:" + p.id + ":" + i, tipo: "pago", id: p.id, pagoId: p.id, i, fuente: f.desde, monto: Number(f.monto) || 0, moneda: p.moneda === "US$" ? "US$" : "$", para: (f.para || "").trim() || [p.proveedor, p.concepto].filter(Boolean).join(" · "), quien: p.proveedor || "", fecha: f.fecha || p.vencimiento || null, hecha: !!f.hecha, pago: p}); }));
-  S.adelantos.forEach(a => { if (a.estado !== "Entregado" && a.monto) add({k: "adel:" + a.id, tipo: "adel", id: a.id, fuente: a.origen || "Fondo de dueños", monto: a.monto, moneda: "$", para: "Adelanto a " + (a.empleado || "") + (a.notas ? " · " + a.notas : ""), quien: a.empleado || "", fecha: a.fecha || null, hecha: false, reg: a}); });
+  S.adelantos.forEach(a => { if (a.estado !== "Entregado" && a.monto && (deFondo(a) || deRetiros(a))) add({k: "adel:" + a.id, tipo: "adel", id: a.id, fuente: a.origen || "Fondo de dueños", monto: a.monto, moneda: "$", para: "Adelanto a " + (a.empleado || "") + (a.notas ? " · " + a.notas : ""), quien: a.empleado || "", fecha: a.fecha || null, hecha: false, reg: a}); });
   S.movimientos.forEach(m => { const pend = m.tipo === "Egreso" && m.estado === "Pendiente de pago"; if (!m.monto || !(pend || (m.tipo === "Egreso" && m.semanaPropina))) return;
     const bm = {tipo: "mov", id: m.id, fuente: "Fondo de dueños", para: m.semanaPropina ? semLbl(m.semanaPropina) : [m.concepto, m.categoria].filter(Boolean).join(" · ") || "Gasto", quien: m.semanaPropina ? "" : m.persona || "", fecha: m.fecha || null, hecha: !pend, reg: m, prop: m.semanaPropina || null};
     add({...bm, k: "mov:" + m.id, monto: m.monto, moneda: m.moneda === "US$" ? "US$" : "$"});
@@ -754,7 +757,7 @@ function vFuerte() {
 /* movimientos de Fondo de dueños y Retiros de caja (los usan la pantalla y el PDF) */
 const rowsCaja = () => sortBy([
   ...S.movimientos.map(m => ({...m, _k: "mov"})),
-  ...S.adelantos.filter(a => a.estado === "Entregado" && !deRetiros(a)).map(a => ({id: a.id, fecha: a.fecha, turno: a.turno, tipo: "Egreso", categoria: "Adelanto de sueldo", concepto: "Adelanto", persona: a.empleado, monto: a.monto, moneda: "$", notas: a.notas, _k: "adel"}))
+  ...S.adelantos.filter(a => a.estado === "Entregado" && deFondo(a)).map(a => ({id: a.id, fecha: a.fecha, turno: a.turno, tipo: "Egreso", categoria: "Adelanto de sueldo", concepto: "Adelanto", persona: a.empleado, monto: a.monto, moneda: "$", notas: a.notas, _k: "adel"}))
 ], "fecha", -1);
 const rowsFuerte = () => sortBy([...S.cajaFuerte, ...S.adelantos.filter(a => a.estado === "Entregado" && deRetiros(a)).map(a => ({id: a.id, fecha: a.fecha, tipo: "Salida", pesos: a.monto, motivo: "Adelanto de sueldo: " + a.empleado, _adel: true}))], "fecha", -1);
 
@@ -856,8 +859,8 @@ const MESES_L = ["enero","febrero","marzo","abril","mayo","junio","julio","agost
 const mesLbl = m => m ? MESES_L[+m.slice(5, 7) - 1] + " " + m.slice(0, 4) : "Sin fecha";
 const adelEst = a => a.estado !== "Entregado" ? ["Pendiente de entrega", "warn"] : a.descontado ? ["Ya descontado" + (a.descontadoFecha ? " el " + fmtD(a.descontadoFecha).slice(0, 5) : ""), "mute"] : ["A descontar", "acc"];
 function adelTotales(lista) {
-  const t = {desc: 0, ya: 0, pend: 0, total: 0, fondo: 0, ret: 0, n: lista.length};
-  lista.forEach(a => { const m = a.monto || 0; if (a.estado !== "Entregado") { t.pend += m; return; } t.total += m; if (a.descontado) t.ya += m; else t.desc += m; if (deRetiros(a)) t.ret += m; else t.fondo += m; });
+  const t = {desc: 0, ya: 0, pend: 0, total: 0, fondo: 0, ret: 0, otro: 0, n: lista.length};
+  lista.forEach(a => { const m = a.monto || 0; if (a.estado !== "Entregado") { t.pend += m; return; } t.total += m; if (a.descontado) t.ya += m; else t.desc += m; if (deRetiros(a)) t.ret += m; else if (deFondo(a)) t.fondo += m; else t.otro += m; });
   return t;
 }
 const adelGrupos = () => { const g = {}; S.adelantos.forEach(a => (g[adelKey(a)] ||= []).push(a)); return g; };
@@ -867,7 +870,7 @@ function adelDesgloseHtml(lista) {
   const tile = (l, v, n, cls = "") => `<div class="tile" style="${box}"><div class="label">${l}</div><div class="num ${cls}" style="font-size:1.25em">${v}</div>${n ? `<div class="note">${n}</div>` : ""}</div>`;
   const porMes = {}; lista.forEach(a => (porMes[(a.fecha || "").slice(0, 7)] ||= []).push(a));
   const meses = Object.keys(porMes).sort().reverse();
-  return `<div class="grid" style="margin-bottom:10px">${tile("A descontar del próximo sueldo", pesos(t.desc), "", t.desc ? "neg" : "")}${tile("Ya descontado", pesos(t.ya))}${tile("Total entregado", pesos(t.total), `Fondo de dueños ${pesos(t.fondo)} · Retiros de caja ${pesos(t.ret)}`)}${t.pend ? tile("Pendiente de entrega", pesos(t.pend)) : ""}</div>
+  return `<div class="grid" style="margin-bottom:10px">${tile("A descontar del próximo sueldo", pesos(t.desc), "", t.desc ? "neg" : "")}${tile("Ya descontado", pesos(t.ya))}${tile("Total entregado", pesos(t.total), `Fondo de dueños ${pesos(t.fondo)} · Retiros de caja ${pesos(t.ret)}${t.otro ? ` · Transferencia u otros ${pesos(t.otro)}` : ""}`)}${t.pend ? tile("Pendiente de entrega", pesos(t.pend)) : ""}</div>
   <div class="tbl-wrap"><table><thead><tr><th>Fecha</th><th class="n">Monto</th><th>Sale de</th><th>Estado</th><th>Nota</th><th></th></tr></thead><tbody>${meses.map(m => {
     const l = sortBy(porMes[m], "fecha", -1), st = adelTotales(l);
     return `<tr class="grupoPago"><td colspan="6"><strong>${esc(mesLbl(m))}</strong> <span class="muted small">· ${l.length} ${l.length === 1 ? "adelanto" : "adelantos"} · ${pesos(st.total + st.pend)}${st.desc ? " · a descontar " + pesos(st.desc) : ""}</span></td></tr>` +
@@ -877,7 +880,7 @@ function adelDesgloseHtml(lista) {
 function adelPorEmpleadoHtml(fuente) {
   const g = adelGrupos(), fil = ui.adelCajaFil || "desc";
   const filas = Object.entries(g).map(([k, l]) => {
-    const src = fuente ? l.filter(a => a.estado === "Entregado" && (fuente === "Retiros de caja") === deRetiros(a)) : l;
+    const src = fuente ? l.filter(a => a.estado === "Entregado" && (fuente === "Retiros de caja" ? deRetiros(a) : deFondo(a))) : l;
     const t = adelTotales(src), base = adelTotales(l);
     return {k, nombre: nombreAdel(l[0]), t, base, n: src.length};
   }).filter(r => r.n && (!fuente || fil === "todos" || r.t.desc)).sort((a, b) => (b.t.desc - a.t.desc) || a.nombre.localeCompare(b.nombre));
@@ -885,7 +888,7 @@ function adelPorEmpleadoHtml(fuente) {
   const head = fuente ? `<th>Empleado</th><th class="n">Adelantos</th><th class="n">A descontar</th><th class="n">Total salido de acá</th>` : `<th>Empleado</th><th class="n">A descontar</th><th class="n">Ya descontado</th><th class="n">Total</th><th class="n">Fondo / Retiros</th>`;
   return `<div class="tbl-wrap"><table><thead><tr>${head}</tr></thead><tbody>${filas.map(r => `<tr class="click" data-act="verAdelPer" data-id="${esc(r.k)}"${!fuente && ui.adelPer === r.k ? ' style="background:var(--soft, rgba(0,0,0,.05))"' : ""}><td>${esc(r.nombre)}</td>${fuente
     ? `<td class="n">${r.n}</td><td class="n">${r.t.desc ? pesos(r.t.desc) : "—"}</td><td class="n">${pesos(r.t.total)}</td>`
-    : `<td class="n">${r.t.desc ? pesos(r.t.desc) : "—"}</td><td class="n">${r.t.ya ? pesos(r.t.ya) : "—"}</td><td class="n">${pesos(r.t.total)}</td><td class="n small">${pesos(r.t.fondo)} / ${pesos(r.t.ret)}</td>`}</tr>`).join("")}</tbody></table></div>`;
+    : `<td class="n">${r.t.desc ? pesos(r.t.desc) : "—"}</td><td class="n">${r.t.ya ? pesos(r.t.ya) : "—"}</td><td class="n">${pesos(r.t.total)}</td><td class="n small">${pesos(r.t.fondo)} / ${pesos(r.t.ret)}${r.t.otro ? `<div class="muted">+ ${pesos(r.t.otro)} transf. u otros</div>` : ""}</td>`}</tr>`).join("")}</tbody></table></div>`;
 }
 function cardAdelCaja(fuente) {
   if (!niv("adelantos")) return "";
@@ -928,10 +931,10 @@ function vAdelantos() {
       ${niv("personal") >= 2 ? `<div class="fl small muted" style="align-self:end">¿No está en la lista? <button class="b small" type="button" data-act="perDesdeAdel">Crearla en Personal</button></div>` : ""}
       <label class="fl">Fecha<input id="ad_fecha" name="fecha" type="date" required value="${esc(e.fecha || today())}"></label>
       <label class="fl">Monto ($)<input id="ad_monto" name="monto" inputmode="decimal" required value="${e.monto ?? ""}"></label>
-      <label class="fl">¿De dónde sale la plata?<select id="ad_origen" name="origen" required>${opts(["Fondo de dueños","Retiros de caja"], e.origen || "Fondo de dueños")}</select></label>
+      <label class="fl">¿De dónde sale la plata?<select id="ad_origen" name="origen" required>${opts(ADEL_ORIGEN, e.origen || "Fondo de dueños")}</select></label>
       <label class="fl">Estado<select id="ad_estado" name="estado">${opts(["Entregado","Pendiente de entrega"], e.estado || "Entregado")}</select></label>
       <label class="fl wide">Notas<input id="ad_notas" name="notas" value="${esc(e.notas || "")}"></label>
-      <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Agregar adelanto"}</button>${e.id ? `<button class="b" type="button" data-act="compAdel" data-id="${e.id}">Comprobante (PDF)</button>` : ""}${e.id ? `<button class="b" type="button" data-act="cancelAdel">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delAdel" data-id="${e.id}">Borrar</button>` : ""}<span class="muted small">Un adelanto entregado se descuenta del fondo de dueños o de los retiros de caja, según lo que elijas, y se descuenta completo del sueldo siguiente.</span></div>
+      <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Agregar adelanto"}</button>${e.id ? `<button class="b" type="button" data-act="compAdel" data-id="${e.id}">Comprobante (PDF)</button>` : ""}${e.id ? `<button class="b" type="button" data-act="cancelAdel">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delAdel" data-id="${e.id}">Borrar</button>` : ""}<span class="muted small">Un adelanto entregado se descuenta del fondo de dueños o de los retiros de caja, según lo que elijas (por transferencia bancaria u otros no toca ninguno de los dos), y se descuenta completo del sueldo siguiente.</span></div>
     </form>
   </div>
   <div class="card"><h3>Pendientes de entregar</h3>${tbl(pend, a => `<div class="btns" style="justify-content:flex-end">${String(a.id).includes(",") ? "" : `<button class="b small" type="button" data-act="compAdel" data-id="${a.id}">Comprobante</button>`}<button class="b small" data-act="entregar" data-id="${a.id}" ${roOnly(3)}>Marcar entregado</button></div>`, "No hay adelantos pendientes de entregar.", "pend")}</div>
