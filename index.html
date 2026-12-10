@@ -1316,29 +1316,37 @@ const LIQ_ORIGEN = ["Retiros de caja", "Fondo de dueños", "Transferencia del ba
 const liqDe = p => (S.liquidaciones || []).find(l => l.id === p.id) || {};
 const liqPagada = p => liqDe(p).estado === "Pagada";
 const bajasTodas = () => sortBy(S.personal.filter(p => p.baja), "baja", -1);
-function bajasLista() { const f = ui.bajasFil; return bajasTodas().filter(p => f === "todas" || (f === "pagadas") === liqPagada(p)); }
+const reciboFirmado = p => !!liqDe(p).reciboFirmado;
+function bajasLista() { const f = ui.bajasFil; return bajasTodas().filter(p => f === "todas" || (f === "sinFirmar" ? !reciboFirmado(p) : (f === "pagadas") === liqPagada(p))); }
+const firmaCasilla = p => { const l = liqDe(p), ed = niv("bajas") >= 2; return `<label data-act="firmaCasilla" class="small" style="display:flex;gap:6px;align-items:center;white-space:nowrap;cursor:${ed ? "pointer" : "default"}"><input type="checkbox" data-firma="${esc(p.id)}" ${l.reciboFirmado ? "checked" : ""} ${ed ? "" : "disabled"} style="width:auto"> ${l.reciboFirmado ? "Firmado" : "Sin firmar"}</label>${l.reciboFirmado && l.fechaFirma ? `<div class="muted small">el ${fmtD(l.fechaFirma)}</div>` : ""}`; };
+async function marcarFirma(p, firmado) {
+  const ok = await save("liquidaciones", p.id, {reciboFirmado: firmado, fechaFirma: firmado ? (liqDe(p).fechaFirma || today()) : null});
+  if (ok) toast(firmado ? "Recibo de " + p.nombre + " marcado como firmado" : "Recibo de " + p.nombre + " marcado sin firmar");
+  render();
+}
 const liqPill = p => { const l = liqDe(p); return l.estado === "Pagada" ? `<span class="pill good">Liquidación pagada</span>` : `<span class="pill warn">Liquidación pendiente</span>`; };
 const liqResumen = l => l.estado === "Pagada" ? [l.fechaPago ? "el " + fmtD(l.fechaPago) : "", l.monto ? pesos(l.monto) : "", l.origen ? "de " + l.origen : ""].filter(Boolean).join(" · ") : (Number(l.monto) ? pesos(l.monto) : "");
 const diasDesdeBaja = p => { if (!p.baja) return ""; const [y, m, d] = p.baja.split("-").map(Number), [ty, tm, td] = today().split("-").map(Number); const n = Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(y, m - 1, d)) / 864e5); return n >= 0 ? String(n) + (n === 0 ? " (hoy)" : "") : "faltan " + (-n); };
 const diasPill = p => { const t = diasDesdeBaja(p); if (!t) return ""; const n = parseInt(t, 10); return t.startsWith("faltan") ? esc(t) : `<span class="pill ${n <= 9 ? "good" : n === 10 ? "warn" : "bad"}">${esc(t)}</span>`; };
 function vBajas() {
   const todas = bajasTodas(), pend = todas.filter(p => !liqPagada(p)), pag = todas.filter(liqPagada);
-  const totPag = pag.reduce((t, p) => t + (Number(liqDe(p).monto) || 0), 0);
+  const totPag = pag.reduce((t, p) => t + (Number(liqDe(p).monto) || 0), 0), sinF = todas.filter(p => !reciboFirmado(p));
   const lista = bajasLista(), sel = S.personal.find(p => p.id === ui.bajaSel && p.baja);
   const cta = p => priv("cuentas") ? (p.cuenta || p.banco ? esc([p.banco, p.cuenta].filter(Boolean).join(" · ")) : `<span class="muted small">Sin cuenta cargada</span>`) : "";
-  const fil = [["pendientes", "Pendientes", pend.length], ["pagadas", "Pagadas", pag.length], ["todas", "Todas", todas.length]];
+  const fil = [["pendientes", "Pendientes", pend.length], ["pagadas", "Pagadas", pag.length], ["todas", "Todas", todas.length], ["sinFirmar", "Recibo sin firmar", sinF.length]];
   return `
   <div class="grid">
     <div class="card tile"><div class="label">Bajas</div><div class="num">${todas.length}</div><div class="note">Todas las personas dadas de baja</div></div>
     <div class="card tile"><div class="label">Liquidaciones pendientes</div><div class="num ${pend.length ? "neg" : ""}">${pend.length}</div><div class="note">${pend.length ? "Falta pagarlas o marcarlas" : "Todas al día"}</div></div>
     <div class="card tile"><div class="label">Liquidaciones pagadas</div><div class="num">${pag.length}</div><div class="note">${totPag ? "Total pagado " + pesos(totPag) : "Ninguna con monto cargado"}</div></div>
+    <div class="card tile"><div class="label">Recibos sin firmar</div><div class="num ${sinF.length ? "neg" : ""}">${sinF.length}</div><div class="note">${sinF.length ? "Falta que firmen el recibo de liquidación" : "Todos firmados"}</div></div>
   </div>
   ${sel ? fichaBaja(sel) : ""}
   <div class="card">
     <div class="toolbar"><h3 style="margin:0">Bajas y liquidaciones</h3>
       <div class="btns">${fil.map(([k, l, n]) => `<button class="b small ${ui.bajasFil === k ? "primary" : ""}" type="button" data-act="bajasFil" data-id="${k}">${l} (${n})</button>`).join("")}<button class="b small" type="button" data-act="pdfBajas">Descargar PDF de liquidaciones</button></div></div>
-    <p class="muted small" style="margin:6px 0 0">Tocá una persona para ver sus datos y marcar la liquidación. Si la pagás desde Retiros de caja o el Fondo de dueños, se descuenta de ese saldo al marcarla pagada; si es por el banco, no toca la caja.</p>
-    ${lista.length ? `<div class="tbl-wrap"${ui.bajasFil !== "pendientes" ? ` data-ult7="bajas-${ui.bajasFil}"` : ""} style="margin-top:10px"><table><thead><tr><th>Persona</th><th>Último día</th>${priv("cuentas") ? "<th>Banco y cuenta</th>" : ""}<th>Liquidación</th></tr></thead><tbody>${lista.map(p => { const l = liqDe(p); return `<tr class="click" data-act="verBaja" data-id="${esc(p.id)}"${ui.bajaSel === p.id ? ' style="background:var(--soft, rgba(0,0,0,.05))"' : ""}><td>${esc(p.nombre)}<div class="muted small">${esc([p.sector === "Sala" ? "Salón" : p.sector, p.cargo].filter(Boolean).join(" · "))}</div></td><td>${fmtD(p.baja)}${diasDesdeBaja(p) ? `<div class="small" style="margin-top:3px"><span class="muted">Días desde el último día:</span> ${diasPill(p)}</div>` : ""}${p.bajaMotivo ? `<div class="muted small">${esc(p.bajaMotivo)}</div>` : ""}</td>${priv("cuentas") ? `<td>${cta(p)}</td>` : ""}<td>${liqPill(p)}${liqResumen(l) ? `<div class="muted small">${esc(liqResumen(l))}</div>` : ""}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">${ui.bajasFil === "pendientes" ? "No hay liquidaciones pendientes." : ui.bajasFil === "pagadas" ? "Todavía no hay liquidaciones pagadas." : "No hay bajas."}</div>`}
+    <p class="muted small" style="margin:6px 0 0">Tocá una persona para ver sus datos y marcar la liquidación. Si la pagás desde Retiros de caja o el Fondo de dueños, se descuenta de ese saldo al marcarla pagada; si es por el banco, no toca la caja. En la columna "Recibo firmado" marcás directo quién ya firmó el recibo de liquidación.</p>
+    ${lista.length ? `<div class="tbl-wrap"${ui.bajasFil !== "pendientes" ? ` data-ult7="bajas-${ui.bajasFil}"` : ""} style="margin-top:10px"><table><thead><tr><th>Persona</th><th>Recibo firmado</th><th>Último día</th>${priv("cuentas") ? "<th>Banco y cuenta</th>" : ""}<th>Liquidación</th></tr></thead><tbody>${lista.map(p => { const l = liqDe(p); return `<tr class="click" data-act="verBaja" data-id="${esc(p.id)}"${ui.bajaSel === p.id ? ' style="background:var(--soft, rgba(0,0,0,.05))"' : ""}><td>${esc(p.nombre)}<div class="muted small">${esc([p.sector === "Sala" ? "Salón" : p.sector, p.cargo].filter(Boolean).join(" · "))}</div></td><td>${firmaCasilla(p)}</td><td>${fmtD(p.baja)}${diasDesdeBaja(p) ? `<div class="small" style="margin-top:3px"><span class="muted">Días desde el último día:</span> ${diasPill(p)}</div>` : ""}${p.bajaMotivo ? `<div class="muted small">${esc(p.bajaMotivo)}</div>` : ""}</td>${priv("cuentas") ? `<td>${cta(p)}</td>` : ""}<td>${liqPill(p)}${liqResumen(l) ? `<div class="muted small">${esc(liqResumen(l))}</div>` : ""}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">${ui.bajasFil === "pendientes" ? "No hay liquidaciones pendientes." : ui.bajasFil === "pagadas" ? "Todavía no hay liquidaciones pagadas." : ui.bajasFil === "sinFirmar" ? "Todos firmaron el recibo de liquidación." : "No hay bajas."}</div>`}
   </div>`;
 }
 function fichaBaja(p) {
@@ -1347,7 +1355,7 @@ function fichaBaja(p) {
   const ped = x => x ? esc(x) : "";
   const mov = l.movId ? (l.movCol === "cajaFuerte" ? S.cajaFuerte : S.movimientos).find(m => m.id === l.movId) : null;
   return `<div class="card ficha" id="bajaFicha">
-    <div class="toolbar"><div><h2 style="margin:0">${esc(p.nombre)}</h2><div class="muted small" style="margin-top:2px">${esc([p.sector === "Sala" ? "Salón" : p.sector, p.cargo].filter(Boolean).join(" · "))} ${liqPill(p)}</div></div>
+    <div class="toolbar"><div><h2 style="margin:0">${esc(p.nombre)}</h2><div class="muted small" style="margin-top:2px">${esc([p.sector === "Sala" ? "Salón" : p.sector, p.cargo].filter(Boolean).join(" · "))} ${liqPill(p)} ${liqDe(p).reciboFirmado ? `<span class="pill good">Recibo firmado</span>` : `<span class="pill warn">Recibo sin firmar</span>`}</div></div>
       <div class="btns">${niv("personal") >= 1 ? `<button class="b" type="button" data-act="fichaAdel" data-id="${esc(p.id)}">Ver ficha completa</button>` : ""}<button class="b" type="button" data-act="verBaja" data-id="">Cerrar</button></div></div>
     <div class="bloques">
       <section class="bloque"><h3>Trabajo</h3><dl>${fila("Ingreso", p.alta ? fmtD(p.alta) + ` <span class="muted small">(${antigTxt(p.alta, p.baja)})</span>` : "")}${fila("Alta BPS", p.fechaAltaBps ? fmtD(p.fechaAltaBps) : "")}${fila("Último día", fmtD(p.baja))}${fila("Días desde el último día", diasPill(p))}${fila("Motivo", ped(p.bajaMotivo))}${fila("Baja en BPS", p.bajaBps ? "Procesada el " + fmtD(p.bajaBps) : `<span class="pill warn">Pendiente</span>`)}</dl></section>
@@ -1362,7 +1370,9 @@ function fichaBaja(p) {
       <label class="fl">Fecha de pago<input name="fechaPago" type="date" value="${esc(l.fechaPago || "")}"></label>
       <label class="fl">Monto ($)<input name="monto" inputmode="decimal" value="${l.monto != null ? esc(String(l.monto)) : ""}"></label>
       <label class="fl">De dónde salió la plata<select name="origen"><option value="">Elegí…</option>${opts(LIQ_ORIGEN, l.origen || "")}</select></label>
-      <label class="fl wide">Notas<textarea name="notas" rows="3" placeholder="Ej.: transferencia del 05/12 desde la cuenta de Fernando, recibo firmado">${esc(l.notas || "")}</textarea></label>
+      <label class="fl"><span style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="reciboFirmado" id="lq_firma" ${l.reciboFirmado ? "checked" : ""} style="width:auto"> Recibo firmado</span></label>
+      <label class="fl">Fecha de firma<input name="fechaFirma" id="lq_ffirma" type="date" value="${esc(l.fechaFirma || "")}"></label>
+      <label class="fl wide">Notas<textarea name="notas" rows="3" placeholder="Ej.: transferencia del 05/12 desde la cuenta de Fernando">${esc(l.notas || "")}</textarea></label>
       <div class="btns wide"><button class="b primary" type="submit" ${ed ? "" : "disabled"}>Guardar</button><span class="muted small">${mov ? `Ya se descontó ${pesos(l.monto)} de ${esc(l.origen)} (${fmtD(mov.fecha)}). Si cambiás el monto, el origen o la volvés a pendiente, se corrige solo.` : "Al guardarla como pagada desde Retiros de caja o el Fondo de dueños, se descuenta de ese saldo. Si es por el banco, no toca la caja."}</span></div>
     </form>
   </div>`;
@@ -1384,7 +1394,8 @@ async function guardarLiq(p, d) {
       : await save("movimientos", movId, {fecha: fechaPago, turno: new Date().getHours() < 17 ? "Día" : "Noche", tipo: "Egreso", categoria: "Sueldo", concepto: "Liquidación de baja", persona: p.nombre, monto, moneda: "$", cotizacion: null, formaPago: "Efectivo", estado: "Pagado", notas: "Liquidación desde la pestaña Bajas", cargadoPor: S.perfil?.nombre || ""});
     if (!ok) return false;
   }
-  const rec = {estado, fechaPago, monto, origen: d.origen || null, notas: (d.notas || "").trim(), movId, movCol, cargadoPor: S.perfil?.nombre || ""};
+  const firmado = d.reciboFirmado === "on";
+  const rec = {estado, fechaPago, monto, origen: d.origen || null, notas: (d.notas || "").trim(), movId, movCol, cargadoPor: S.perfil?.nombre || "", reciboFirmado: firmado, fechaFirma: firmado ? (d.fechaFirma || old.fechaFirma || today()) : null};
   if (!(await save("liquidaciones", p.id, rec))) return false;
   if (niv("personal") >= 3 && priv("cuentas") && ("banco" in d || "cuenta" in d)) await guardarPriv(p.id, {banco: d.banco, cuenta: d.cuenta}, p);
   return col ? "descontada" : true;
@@ -1401,9 +1412,9 @@ async function descargarPdfBajas() {
   if (logo) { try { doc.addImage(logo, "JPEG", 14, 10, 22, 22 * 0.6); } catch (e) {} }
   doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.text("Bajas y liquidaciones", logo ? 40 : 14, 17);
   doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(110);
-  doc.text(`${{pendientes: "Pendientes", pagadas: "Pagadas", todas: "Todas"}[ui.bajasFil]} · ${lista.length} ${lista.length === 1 ? "persona" : "personas"} · ${fmtD(today())}`, logo ? 40 : 14, 23); doc.setTextColor(0);
-  const head = ["Persona", "Último día", "Días desde el último día", "Motivo", ...(priv("cuentas") ? ["Banco y cuenta"] : []), "Liquidación", "Fecha de pago", "Monto", "Origen", "Notas"];
-  doc.autoTable({startY: 30, head: [head], body: lista.map(p => { const l = liqDe(p); return [p.nombre, fmtD(p.baja), diasDesdeBaja(p), p.bajaMotivo || "", ...(priv("cuentas") ? [[p.banco, p.cuenta].filter(Boolean).join(" · ")] : []), l.estado === "Pagada" ? "Pagada" : "Pendiente", l.fechaPago ? fmtD(l.fechaPago) : "", l.monto ? pesos(l.monto) : "", l.origen || "", l.notas || ""]; }),
+  doc.text(`${{pendientes: "Pendientes", pagadas: "Pagadas", todas: "Todas", sinFirmar: "Recibo sin firmar"}[ui.bajasFil]} · ${lista.length} ${lista.length === 1 ? "persona" : "personas"} · ${fmtD(today())}`, logo ? 40 : 14, 23); doc.setTextColor(0);
+  const head = ["Persona", "Último día", "Días desde el último día", "Motivo", ...(priv("cuentas") ? ["Banco y cuenta"] : []), "Liquidación", "Fecha de pago", "Monto", "Origen", "Recibo firmado", "Notas"];
+  doc.autoTable({startY: 30, head: [head], body: lista.map(p => { const l = liqDe(p); return [p.nombre, fmtD(p.baja), diasDesdeBaja(p), p.bajaMotivo || "", ...(priv("cuentas") ? [[p.banco, p.cuenta].filter(Boolean).join(" · ")] : []), l.estado === "Pagada" ? "Pagada" : "Pendiente", l.fechaPago ? fmtD(l.fechaPago) : "", l.monto ? pesos(l.monto) : "", l.origen || "", l.reciboFirmado ? "Sí" + (l.fechaFirma ? " (" + fmtD(l.fechaFirma) + ")" : "") : "No", l.notas || ""]; }),
     styles: {fontSize: 8.5, cellPadding: 1.6, overflow: "linebreak"}, headStyles: {fillColor: [40, 36, 32], textColor: 255, fontStyle: "bold"},
     alternateRowStyles: {fillColor: [246, 244, 240]}, margin: {left: 14, right: 14},
     didDrawPage: () => { doc.setFontSize(8); doc.setTextColor(140); doc.text("Toro Negro · Caja y personal", 14, doc.internal.pageSize.getHeight() - 8); doc.text("Página " + doc.internal.getNumberOfPages(), W - 14, doc.internal.pageSize.getHeight() - 8, {align: "right"}); doc.setTextColor(0); }});
@@ -2073,6 +2084,7 @@ document.addEventListener("click", async ev => {
     case "cerrarBaja": ui.bajaAbierta = null; render(); break;
     case "bpsOk": marcarBps(id, el.dataset.tipo); break;
     case "bajasFil": ui.bajasFil = id; render(); break;
+    case "firmaCasilla": break;
     case "verBaja": ui.bajaSel = id && ui.bajaSel !== id ? id : null; render(); if (ui.bajaSel) $("#bajaFicha")?.scrollIntoView({block: "start"}); break;
     case "pdfBajas": descargarPdfBajas(); break;
     case "bpsUndo": marcarBps(id, el.dataset.tipo, true); break;
@@ -2273,6 +2285,8 @@ document.addEventListener("change", async ev => {
   else if (t.id === "perEst") { ui.personalEstado = t.value; render(); }
   else if (t.id === "perSec") { ui.personalSector = t.value; render(); }
   else if (t.id === "perOcultar") { ui.ocultarSueldos = t.checked; render(); }
+  else if (t.dataset.firma) { const per = S.personal.find(x => x.id === t.dataset.firma); if (per) await marcarFirma(per, t.checked); }
+  else if (t.id === "lq_firma") { const f = $("#lq_ffirma"); if (f && t.checked && !f.value) f.value = today(); if (f && !t.checked) f.value = ""; }
   else if (t.id === "pgEst") { await guardarNotas(); ui.pagosEstado = t.value; render(); }
   else if (t.id === "pdfConNotas") { ui.pdfConNotas = t.checked; }
   else if (t.id === "pdfConNov") { ui.pdfConNov = t.checked; }

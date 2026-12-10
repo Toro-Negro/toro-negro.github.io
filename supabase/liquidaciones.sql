@@ -11,8 +11,12 @@ create table if not exists public.liquidaciones (
   "movId" text,
   "movCol" text,
   "cargadoPor" text,
+  "reciboFirmado" boolean not null default false,
+  "fechaFirma" date,
   actualizado timestamptz default now()
 );
+alter table public.liquidaciones add column if not exists "reciboFirmado" boolean not null default false;
+alter table public.liquidaciones add column if not exists "fechaFirma" date;
 alter table public.liquidaciones enable row level security;
 grant select, insert, update, delete on public.liquidaciones to authenticated;
 drop policy if exists p_sel on public.liquidaciones; drop policy if exists p_ins on public.liquidaciones;
