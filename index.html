@@ -34,7 +34,12 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .logo{height:30px;width:auto;border-radius:6px;background:#fff;padding:2px 4px}
 .brand h1{font-family:var(--display);font-size:17px;letter-spacing:.06em;margin:0;text-wrap:balance}
 .brand .sub{color:var(--muted);font-size:12px;margin-left:auto;text-align:right}
-nav.tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;margin-top:8px}
+.tabsbar{display:flex;align-items:stretch;margin-top:8px}
+nav.tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0;scroll-behavior:smooth}
+.tabflecha{display:none;flex:none;width:34px;border:0;background:var(--surface);color:var(--fg);font:inherit;font-size:22px;line-height:1;padding:0 0 2px;cursor:pointer;border-radius:8px}
+@media (hover:hover){.tabflecha:hover:not(:disabled){background:var(--surface-2)}}
+.tabflecha:disabled{opacity:.25;cursor:default}
+.tabsbar.desborda .tabflecha{display:block}
 nav.tabs::-webkit-scrollbar{display:none}
 nav.tabs button{flex:none;border:0;background:none;color:var(--muted);font:inherit;font-weight:600;padding:10px 12px;border-bottom:2px solid transparent;cursor:pointer}
 nav.tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
@@ -131,7 +136,7 @@ tr.click:hover td{background:var(--surface-2)}
     <h1>Caja y personal</h1>
     <div class="sub who"><span id="syncNote">Conectando…</span><span id="quien" class="muted"></span><button class="b small" id="btnSalir" type="button" hidden>Salir</button></div>
   </div>
-  <nav class="tabs" role="tablist" id="tabs"></nav>
+  <div class="tabsbar" id="tabsBar"><button class="tabflecha" id="tabsIzq" type="button" aria-label="Ver pestañas de la izquierda" title="Ver pestañas de la izquierda">&lsaquo;</button><nav class="tabs" role="tablist" id="tabs"></nav><button class="tabflecha" id="tabsDer" type="button" aria-label="Ver pestañas de la derecha" title="Ver pestañas de la derecha">&rsaquo;</button></div>
 </div></header>
 <main id="main"><div class="card empty">Cargando los datos de la base…</div></main>
 <div class="toast" id="toast" hidden></div>
@@ -548,7 +553,28 @@ function renderTabs() {
   if (!S.perfil) { $("#tabs").innerHTML = ""; return; }
   if (niv(tab) < 1) { const f = TABS.find(([k]) => niv(k) >= 1); if (f) tab = f[0]; }
   $("#tabs").innerHTML = TABS.filter(([k]) => niv(k) >= 1).map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${l}</button>`).join("");
+  if (tabVisto !== tab) { tabVisto = tab; mostrarTabActiva(); }
+  flechasTabs();
 }
+/* flechas a los costados de la barra de pestañas: mueven la barra cuando no entran todas */
+let tabVisto = null;
+function flechasTabs() {
+  const n = $("#tabs"), max = n.scrollWidth - n.clientWidth;
+  $("#tabsBar").classList.toggle("desborda", max > 1);
+  $("#tabsIzq").disabled = n.scrollLeft <= 1;
+  $("#tabsDer").disabled = n.scrollLeft >= max - 1;
+}
+function mostrarTabActiva() {
+  const n = $("#tabs"), b = n.querySelector('[aria-selected="true"]');
+  if (!b) return;
+  const izq = b.offsetLeft - n.offsetLeft, der = izq + b.offsetWidth;
+  if (izq < n.scrollLeft) n.scrollLeft = Math.max(0, izq - 24);
+  else if (der > n.scrollLeft + n.clientWidth) n.scrollLeft = der - n.clientWidth + 24;
+}
+$("#tabsIzq").addEventListener("click", () => { const n = $("#tabs"); n.scrollBy({left: -Math.max(120, n.clientWidth * 0.7)}); });
+$("#tabsDer").addEventListener("click", () => { const n = $("#tabs"); n.scrollBy({left: Math.max(120, n.clientWidth * 0.7)}); });
+$("#tabs").addEventListener("scroll", flechasTabs, {passive: true});
+addEventListener("resize", flechasTabs);
 function render() {
   renderTabs();
   const views = {resumen: vResumen, caja: vCaja, fuerte: vFuerte, adelantos: vAdelantos, propinas: vPropinas, personal: vPersonal, bajas: vBajas, pagos: vPagos, proveedores: vProveedores, cobros: vCobros, temas: vTemas, ajustes: vAjustes, usuarios: vUsuarios};
