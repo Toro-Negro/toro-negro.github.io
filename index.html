@@ -555,7 +555,7 @@ async function remove(col, id) {
 const formData = form => Object.fromEntries(new FormData(form).entries());
 const slug = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || uid();
 const norm = t => (t || "").trim().toLowerCase();
-const conocidos = () => new Set([...S.personal.map(p => p.nombre), ...S.pagos.map(p => p.proveedor), ...S.movimientos.map(m => m.persona)].filter(Boolean).map(norm));
+const conocidos = () => new Set([...S.personal.map(p => p.nombre), ...S.pagos.map(p => p.proveedor), ...S.movimientos.map(m => m.persona), ...S.cajaFuerte.map(x => x.persona)].filter(Boolean).map(norm));
 async function marcarNuevo(tipo, nombre, desde) {
   const id = slug(tipo + "-" + nombre);
   if (S.pendientesDrive.some(x => x.id === id)) return;
@@ -810,12 +810,14 @@ function vFuerte() {
       <label class="fl">Pesos<input id="cf_p" name="pesos" inputmode="decimal" value="${e.pesos ?? ""}"></label>
       <label class="fl">Dólares<input id="cf_u" name="dolares" inputmode="decimal" value="${e.dolares ?? ""}"></label>
       <label class="fl wide">Motivo<input id="cf_mot" name="motivo" required value="${esc(e.motivo || "")}" placeholder="Retiro de la caja del restorán"></label>
+      <label class="fl" id="cf_perL" ${(e.tipo || "Entrada") === "Salida" ? "" : "hidden"}>Persona (quién recibe)<input id="cf_persona" name="persona" list="dlPersonasCF" value="${esc(e.persona || "")}"></label>
       ${empSelHtml("cf_emp", e.empleadoId, (e.tipo || "Entrada") === "Salida")}
       ${notaVinc(e)}
       <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Registrar"}</button>${e.id ? `<button class="b" type="button" data-act="compCF" data-id="${e.id}">Comprobante (PDF)</button><button class="b" type="button" data-act="cancelCF">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delCF" data-id="${e.id}">Borrar</button>` : ""}<span class="muted small">Acá van solo los retiros de la caja del restorán. Lo que te dan los dueños y lo que gastás de esa plata va en Fondo de dueños.</span></div>
       ${avisoBorrar("cf", e.id)}
     </form>
-    ${rows.length ? `<div class="tbl-wrap" data-ult7="mov-fuerte" style="margin-top:12px"><table><thead><tr><th>Fecha</th><th>Motivo</th><th class="n">Pesos</th><th class="n">Dólares</th><th></th></tr></thead><tbody>${rows.map(x => `<tr class="click" data-act="${x._adel ? "goAdel" : "editCF"}" data-id="${x.id}"><td>${fmtD(x.fecha)}</td><td>${esc(x.motivo)} <span class="pill ${x.tipo === "Salida" ? "bad" : "good"}">${esc(x.tipo)}</span>${x._adel ? "" : tagPago(x) + tagProp(x) + empTag(x)}${cfPend(x) ? ' <span class="pill warn">Pendiente, reservada</span>' : ""}</td><td class="n">${x.pesos ? pesos(x.pesos) : "—"}</td><td class="n">${x.dolares ? usd(x.dolares) : "—"}</td><td class="n"><button class="b small" type="button" data-act="${x._adel ? "compAdel" : "compCF"}" data-id="${x.id}" title="Bajar el comprobante en PDF para firmar">Comprobante</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No hay retiros todavía.</div>`}
+    <datalist id="dlPersonasCF">${[...new Set([...S.personal.map(p => p.nombre), ...S.pagos.map(p => p.proveedor)].filter(Boolean))].sort().map(n => `<option value="${esc(n)}">`).join("")}</datalist>
+    ${rows.length ? `<div class="tbl-wrap" data-ult7="mov-fuerte" style="margin-top:12px"><table><thead><tr><th>Fecha</th><th>Motivo</th><th class="n">Pesos</th><th class="n">Dólares</th><th></th></tr></thead><tbody>${rows.map(x => `<tr class="click" data-act="${x._adel ? "goAdel" : "editCF"}" data-id="${x.id}"><td>${fmtD(x.fecha)}</td><td>${esc(x.motivo)} <span class="pill ${x.tipo === "Salida" ? "bad" : "good"}">${esc(x.tipo)}</span>${x._adel ? "" : tagPago(x) + tagProp(x) + empTag(x)}${cfPend(x) ? ' <span class="pill warn">Pendiente, reservada</span>' : ""}${x.persona ? `<div class="muted small">Recibe: ${esc(x.persona)}</div>` : ""}</td><td class="n">${x.pesos ? pesos(x.pesos) : "—"}</td><td class="n">${x.dolares ? usd(x.dolares) : "—"}</td><td class="n"><button class="b small" type="button" data-act="${x._adel ? "compAdel" : "compCF"}" data-id="${x.id}" title="Bajar el comprobante en PDF para firmar">Comprobante</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No hay retiros todavía.</div>`}
   </div>
   ${cardAdelCaja("Retiros de caja")}
   ${arqueoCard("Retiros de caja", f.pesos, f.usd)}`;
@@ -885,7 +887,7 @@ async function descargarPdfMovs(sec) {
   } else {
     head = [["Fecha", "Motivo", "Pesos", "Dólares"]];
     const sg = x => x.tipo === "Salida" ? "- " : "+ ";
-    body = lista.map(x => { const pg = x._adel ? null : pagoDe(x); return [fmtD(x.fecha), [x.motivo || "—", [x.tipo, x._adel ? "" : x.semanaPropina ? semLbl(x.semanaPropina) : "", pg ? "De Pagos: " + (pg.proveedor || "") : "", cfPend(x) ? "Pendiente, reservada (no descuenta)" : ""].filter(Boolean).join(" · ")].join("\n"), x.pesos ? sg(x) + pesos(x.pesos) : "—", x.dolares ? sg(x) + usd(x.dolares) : "—"]; });
+    body = lista.map(x => { const pg = x._adel ? null : pagoDe(x); return [fmtD(x.fecha), [x.motivo || "—", x.persona ? "Recibe: " + x.persona : "", [x.tipo, x._adel ? "" : x.semanaPropina ? semLbl(x.semanaPropina) : "", pg ? "De Pagos: " + (pg.proveedor || "") : "", cfPend(x) ? "Pendiente, reservada (no descuenta)" : ""].filter(Boolean).join(" · ")].filter(Boolean).join("\n"), x.pesos ? sg(x) + pesos(x.pesos) : "—", x.dolares ? sg(x) + usd(x.dolares) : "—"]; });
     colSt = {0: {cellWidth: 22}, 1: {cellWidth: "auto"}, 2: {cellWidth: 30, halign: "right"}, 3: {cellWidth: 30, halign: "right"}};
   }
   doc.autoTable({
@@ -1209,7 +1211,7 @@ function comprobanteCF(id) {
   const imp = [x.pesos ? ["$", +x.pesos] : null, x.dolares ? ["US$", +x.dolares] : null].filter(Boolean);
   if (!imp.length) { toast("El movimiento no tiene monto"); return; }
   const ent = x.tipo !== "Salida", fecha = x.fecha || today(), pg = pagoDe(x);
-  const quien = pg?.proveedor || "", per = quien && perDeNombre(quien), ci = per && priv("documentos") ? (per.documento || "").trim() : "";
+  const quien = (ent ? "" : x.persona || pg?.proveedor || "").trim(), per = quien && perDeNombre(quien), ci = per && priv("documentos") ? (per.documento || "").trim() : "";
   const mot = (x.motivo || "").trim();
   const admin = (S.perfil?.nombre || "") + " (administración)";
   comprobantePdf({
@@ -2242,6 +2244,8 @@ document.addEventListener("submit", async ev => {
     if (old.pagoId) rec.pagoId = old.pagoId;
     if (old.semanaPropina) rec.semanaPropina = old.semanaPropina;
     { const emp = rec.tipo === "Salida" ? d.empleadoId || null : null; if (emp || old.empleadoId) rec.empleadoId = emp; }
+    { const per = rec.tipo === "Salida" ? (d.persona || "").trim() : ""; if (per || old.persona) rec.persona = per || null; }
+    if (rec.persona && !conocidos().has(norm(rec.persona))) await marcarNuevo("Persona o proveedor", rec.persona, "Retiros de caja");
     const pgV = pagoDe(old), mOld = pgV ? montoCF(old, pgV.moneda) : 0, mNew = pgV ? montoCF(rec, pgV.moneda) : 0;
     if (await save("cajaFuerte", ui.editing.cf, rec)) {
       if (pgV && (Math.abs(mOld - mNew) > 0.004 || old.fecha !== rec.fecha)) { const sp = await syncPago(old.pagoId, "Retiros de caja", mOld, mNew, rec.fecha); if (sp) { toast("Guardado. También se actualizó el pago a " + (sp.proveedor || "") + " en Pagos y vencimientos"); ui.editing.cf = null; render(); return; } }
@@ -2324,7 +2328,7 @@ document.addEventListener("change", async ev => {
   if (t.id === "pg_monto" || t.id === "pg_mon") { if ($("#fpSuma")) fpRefresh(); }
   if (t.id === "pg_est") { document.querySelectorAll(".pgPag").forEach(x => x.hidden = t.value !== "Pagado" || (x.id === "pg_desdeNL" && $("#pg_desde").value !== "__nuevo")); resRefresh(); }
   else if (t.id === "pg_res") resRefresh();
-  else if (t.id === "cf_tipo") $("#cf_estL").hidden = $("#cf_empL").hidden = t.value !== "Salida";
+  else if (t.id === "cf_tipo") $("#cf_estL").hidden = $("#cf_perL").hidden = $("#cf_empL").hidden = t.value !== "Salida";
   else if (t.id === "m_tipo") $("#m_estL").hidden = $("#m_empL").hidden = t.value !== "Egreso";
   else if (t.id === "m_emp" && t.value && !$("#m_persona").value.trim()) $("#m_persona").value = S.personal.find(p => p.id === t.value)?.nombre || "";
   else if (t.id === "pg_desde") { $("#pg_desdeNL").hidden = t.value !== "__nuevo"; if (t.value === "__nuevo") $("#pg_desdeN").focus(); }
