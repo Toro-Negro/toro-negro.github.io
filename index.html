@@ -606,7 +606,7 @@ function aplicarUlt7(root) {
   root.querySelectorAll(".tbl-wrap[data-ult7]").forEach(w => {
     const k = w.dataset.ult7, tb = w.querySelector("tbody"); if (!tb) return;
     const grupos = [];
-    [...tb.children].forEach(tr => { if (grupos.length && (tr.classList.contains("subPago") || tr.classList.contains("pgDet"))) grupos[grupos.length - 1].push(tr); else grupos.push([tr]); });
+    [...tb.children].forEach(tr => { if (grupos.length && (tr.classList.contains("subPago") || tr.classList.contains("pgDet") || tr.classList.contains("liqSub"))) grupos[grupos.length - 1].push(tr); else grupos.push([tr]); });
     if (grupos.length <= ULT7) return;
     const abierta = ui.ult7.has(k), fin = w.dataset.ult7Fin != null;
     if (!abierta) {
@@ -1377,14 +1377,14 @@ const pagoCasilla = p => { const l = liqDe(p), ed = niv("bajas") >= 2, on = (l.e
 const liqDatos = (l, extra) => Object.assign({estado: l.estado || "Pendiente", fechaPago: l.fechaPago || "", monto: l.monto != null ? String(l.monto) : "", origen: l.origen || "", notas: l.notas || "", reciboFirmado: l.reciboFirmado ? "on" : "", fechaFirma: l.fechaFirma || ""}, extra);
 function filaPagoBaja(p, cols) {
   const l = liqDe(p);
-  if (ui.pagarBaja === p.id) return `<tr><td colspan="${cols}" style="background:var(--soft, rgba(0,0,0,.04))"><form class="f" id="fPagoBaja" style="margin:0;position:sticky;left:0;max-width:min(900px, calc(100vw - 84px))"><input type="hidden" name="personaId" value="${esc(p.id)}">
+  if (ui.pagarBaja === p.id) return `<tr class="liqSub"><td colspan="${cols}" style="background:var(--soft, rgba(0,0,0,.04))"><form class="f" id="fPagoBaja" style="margin:0;position:sticky;left:0;max-width:min(900px, calc(100vw - 84px))"><input type="hidden" name="personaId" value="${esc(p.id)}">
     <div class="wide"><b>Marcar pagada la liquidación de ${esc(p.nombre)}</b></div>
     <label class="fl">De dónde sale la plata<select name="origen" required>${opts(LIQ_ORIGEN, "Transferencia del banco")}</select></label>
     <label class="fl">Monto ($)<input name="monto" inputmode="decimal" value="${l.monto != null ? esc(String(l.monto)) : ""}" placeholder="Ej.: 25000"></label>
     <label class="fl">Fecha de pago<input name="fechaPago" type="date" value="${esc(l.fechaPago || today())}"></label>
     <div class="btns wide"><button class="b primary" type="submit">Marcar pagada</button><button class="b" type="button" data-act="pagoBajaNo">Cancelar</button><span class="muted small">Si sale de Retiros de caja o del Fondo de dueños, se descuenta de ese saldo (igual que desde la ficha). Por el banco u otra, no toca la caja.</span></div>
   </form></td></tr>`;
-  if (ui.despagarBaja === p.id) return `<tr><td colspan="${cols}" style="background:var(--soft, rgba(0,0,0,.04))"><div class="btns" style="align-items:center;position:sticky;left:0;max-width:calc(100vw - 84px)"><span>¿Volver la liquidación de <b>${esc(p.nombre)}</b> a pendiente?${l.movId ? ` Se devuelven ${pesos(l.monto)} a ${esc(l.origen)}.` : ""}</span><button class="b primary small" type="button" data-act="despagarBajaOk" data-id="${esc(p.id)}">Sí, volver a pendiente</button><button class="b small" type="button" data-act="pagoBajaNo">Cancelar</button></div></td></tr>`;
+  if (ui.despagarBaja === p.id) return `<tr class="liqSub"><td colspan="${cols}" style="background:var(--soft, rgba(0,0,0,.04))"><div class="btns" style="align-items:center;position:sticky;left:0;max-width:calc(100vw - 84px)"><span>¿Volver la liquidación de <b>${esc(p.nombre)}</b> a pendiente?${l.movId ? ` Se devuelven ${pesos(l.monto)} a ${esc(l.origen)}.` : ""}</span><button class="b primary small" type="button" data-act="despagarBajaOk" data-id="${esc(p.id)}">Sí, volver a pendiente</button><button class="b small" type="button" data-act="pagoBajaNo">Cancelar</button></div></td></tr>`;
   return "";
 }
 const liqPill = p => { const l = liqDe(p); return l.estado === "Pagada" ? `<span class="pill good">Liquidación pagada</span>` : `<span class="pill warn">Liquidación pendiente</span>`; };
