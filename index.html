@@ -1373,7 +1373,7 @@ function filaPagoBaja(p, cols) {
   const l = liqDe(p);
   if (ui.pagarBaja === p.id) return `<tr><td colspan="${cols}" style="background:var(--soft, rgba(0,0,0,.04))"><form class="f" id="fPagoBaja" style="margin:0;position:sticky;left:0;max-width:min(900px, calc(100vw - 84px))"><input type="hidden" name="personaId" value="${esc(p.id)}">
     <div class="wide"><b>Marcar pagada la liquidación de ${esc(p.nombre)}</b></div>
-    <label class="fl">De dónde sale la plata<select name="origen" required><option value="">Elegí…</option>${opts(LIQ_ORIGEN, l.origen || "")}</select></label>
+    <label class="fl">De dónde sale la plata<select name="origen" required>${opts(LIQ_ORIGEN, "Transferencia del banco")}</select></label>
     <label class="fl">Monto ($)<input name="monto" inputmode="decimal" value="${l.monto != null ? esc(String(l.monto)) : ""}" placeholder="Ej.: 25000"></label>
     <label class="fl">Fecha de pago<input name="fechaPago" type="date" value="${esc(l.fechaPago || today())}"></label>
     <div class="btns wide"><button class="b primary" type="submit">Marcar pagada</button><button class="b" type="button" data-act="pagoBajaNo">Cancelar</button><span class="muted small">Si sale de Retiros de caja o del Fondo de dueños, se descuenta de ese saldo (igual que desde la ficha). Por el banco u otra, no toca la caja.</span></div>
