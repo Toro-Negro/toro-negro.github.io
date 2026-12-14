@@ -1291,6 +1291,11 @@ function comprobanteAdel(id) {
     archivo: `comprobante_adelanto_${fA}_${archNom(nom)}`
   });
 }
+/* monto que se precarga en "Reservar o entregar": lo que falta cubrir de la semana, o el total si ya está cubierta */
+function propSugerido(sem, moneda) {
+  const e = propEstado(sem), m = e.falta || Math.round(e.total);
+  return moneda === "US$" ? Math.round(m / S.cfg.cotizacion) : m;
+}
 function cardPagoProp(sem) {
   const e = propEstado(sem), st = S.semanasPropina.find(s => s.id === sem) || {}, w = semanaPropina(sem);
   const orden = ["Retiros de caja", "Fondo de dueños"], fuentes = orden.filter(fu => niv(tabFuente(fu)) >= 1), puede = [...orden.filter(fu => niv(tabFuente(fu)) >= 2), ...(niv("propinas") >= 2 ? [EF_DUENOS] : [])];
@@ -1311,11 +1316,11 @@ function cardPagoProp(sem) {
     ${puede.length ? `<h3 style="margin:14px 0 8px;font-size:1em">Reservar o entregar</h3><form class="f" id="fPropRes">
       <input type="hidden" name="semana" value="${esc(sem)}">
       <label class="fl">Sale de<select id="pr_desde" name="desde">${opts(puede, puede[0])}</select></label>
-      <label class="fl">Monto<input id="pr_monto" name="monto" inputmode="decimal" required value="${e.falta || ""}"></label>
+      <label class="fl">Monto<input id="pr_monto" name="monto" inputmode="decimal" required value="${propSugerido(sem, "$") || ""}"></label>
       <label class="fl">Moneda<select id="pr_mon" name="moneda">${opts(["$","US$"], "$")}</select></label>
       <label class="fl">Fecha de entrega<input id="pr_fecha" name="fecha" type="date" value="${esc(fDef)}"></label>
       <label class="fl">Estado<select id="pr_est" name="estado">${opts(puede[0] === EF_DUENOS ? ["Pendiente (todavía no la trajeron)", "Ya entregada"] : ["Reservar", "Ya entregada"], puede[0] === EF_DUENOS ? "Pendiente (todavía no la trajeron)" : "Reservar")}</select></label>
-      <div class="btns wide"><button class="b primary" type="submit" ${roOnly(2)}>Guardar</button><span class="muted small">Si es en dólares, poné el monto en dólares: se cuenta a $${nf0.format(S.cfg.cotizacion)}.</span></div>
+      <div class="btns wide"><button class="b primary" type="submit" ${roOnly(2)}>Guardar</button><span class="muted small">El monto viene precargado con ${e.falta ? "lo que falta cubrir" : "el total"} de esta semana; si querés otro, cambialo. Si es en dólares, poné el monto en dólares: se cuenta a $${nf0.format(S.cfg.cotizacion)}.${!e.falta && e.ps.length ? " Ojo: la semana ya está cubierta, si la pasás a otro lado borrá la reserva anterior." : ""}</span></div>
     </form>` : ""}
   </div>`;
 }
@@ -2371,8 +2376,10 @@ document.addEventListener("change", async ev => {
     if (String(numIn(t.value) ?? t.value.trim()) === String(cur)) delete ui.propDraft[k]; else ui.propDraft[k] = t.value.trim();
     t.classList.toggle("dirty", k in ui.propDraft);
     $("#btnProp").textContent = propBtnTxt(); $("#propEstado").textContent = Object.keys(ui.propDraft).length ? "Hay cambios sin guardar" : "Todo guardado";
-  } else if (t.id === "pr_desde") {
-    const es = $("#pr_est"); if (es) { const ya = es.value === "Ya entregada"; es.innerHTML = opts(t.value === EF_DUENOS ? ["Pendiente (todavía no la trajeron)", "Ya entregada"] : ["Reservar", "Ya entregada"], ya ? "Ya entregada" : t.value === EF_DUENOS ? "Pendiente (todavía no la trajeron)" : "Reservar"); }
+  } else if (t.id === "pr_desde" || t.id === "pr_mon") {
+    const mo = $("#pr_monto"); if (mo) mo.value = propSugerido($("#fPropRes [name=semana]")?.value || ui.semana, $("#pr_mon")?.value) || "";
+    if (t.id === "pr_desde") {
+    const es = $("#pr_est"); if (es) { const ya = es.value === "Ya entregada"; es.innerHTML = opts(t.value === EF_DUENOS ? ["Pendiente (todavía no la trajeron)", "Ya entregada"] : ["Reservar", "Ya entregada"], ya ? "Ya entregada" : t.value === EF_DUENOS ? "Pendiente (todavía no la trajeron)" : "Reservar"); } }
   } else if (t.id === "pr_recibe") {
     const cur = S.semanasPropina.find(s => s.id === ui.semana) || {};
     if (await save("semanasPropina", ui.semana, {acreditada: !!cur.acreditada, entregada: !!cur.entregada, recibe: t.value || null})) toast(t.value ? "Guardado a quién se entrega" : "Sacado");
