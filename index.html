@@ -349,8 +349,8 @@ function avisoReserva(fuente, monto, moneda, excluir) {
 }
 const tabFuente = fuente => fuente === "Fondo de dueños" ? "caja" : "fuerte";
 /* propina pagada desde el fondo o los retiros: cada parte es un gasto del fondo o una salida de retiros con semanaPropina */
-/* efectivo de dueños (retiro del banco): solo registra la entrega, no toca Retiros de caja ni el Fondo de dueños */
-const EF_DUENOS = "Efectivo de dueños (retiro del banco)";
+/* transferencia de los dueños (cuenta del banco): solo registra la entrega, no toca Retiros de caja ni el Fondo de dueños */
+const EF_DUENOS = "Transferencia de los dueños (cuenta del banco)";
 const semLbl = s => "Propina semana del " + fmtD(s).slice(0, 5);
 const resTipo = r => r.prop ? "Propina de tarjeta" : RES_TIPO[r.tipo];
 function partesProp(sem) {
@@ -1069,7 +1069,7 @@ async function descargarReciboProp(sem) {
   const logo = document.querySelector("img.logo")?.src;
   const total = Math.round(e.ent), fEnt = hechas.map(p => p.fecha).filter(Boolean).sort().pop() || today();
   const pes = {}, usF = {}; let usdT = 0, usdEq = 0, cotU = S.cfg.cotizacion;
-  const fLbl = f => f === EF_DUENOS ? "Efectivo de dueños, retiro del banco" : f;
+  const fLbl = f => f === EF_DUENOS ? "Transferencia de los dueños desde el banco" : f;
   hechas.forEach(p => { if (p.moneda === "US$") { usdT += p.monto; usdEq += p.eq; cotU = p.reg.cotizacion || cotU; usF[p.fuente] = (usF[p.fuente] || 0) + p.monto; } else pes[p.fuente] = (pes[p.fuente] || 0) + p.monto; });
   const pesT = Object.values(pes).reduce((a, b) => a + b, 0);
   const dias = w.dias.filter(r => r.t), dd = f => dia(f) + " " + fmtD(f).slice(0, 5);
@@ -1309,10 +1309,10 @@ function cardPagoProp(sem) {
   const fDef = w.entrega > today() ? w.entrega : today();
   return `<div class="card" id="propPago"><div class="toolbar"><h3 style="margin:0">Pago de la propina</h3>${st.entregada ? '<span class="pill good">Entregada</span>' : e.res ? '<span class="pill warn">Reservada</span>' : e.trf ? '<span class="pill warn">A transferir por los dueños</span>' : e.ent ? '<span class="pill warn">Entregada en parte</span>' : ""}</div>
     <p class="muted small" style="margin:6px 0 10px">Apartá la plata de la propina de esta semana desde Retiros de caja o el Fondo de dueños. Se puede partir entre los dos, y en pesos o dólares. Lo reservado queda separado del disponible hasta que lo marcás entregado, y ahí se descuenta del saldo. Cuando todo está entregado y cubre el total, la semana queda entregada sola.</p>
-    <p class="muted small" style="margin:-4px 0 10px">Si los dueños traen la plata del banco, elegí <b>${esc(EF_DUENOS)}</b>: queda registrada la entrega, pero no descuenta de Retiros de caja ni del Fondo de dueños.</p>
-    <div class="grid">${t("Total de la semana", pesos(e.total))}${t("Entregado", pesos(e.ent), "", e.ent ? "pos" : "")}${t("Reservado", pesos(e.res), "De Retiros de caja o Fondo de dueños")}${e.trf ? t("A transferir por los dueños", pesos(e.trf), "Efectivo de dueños pendiente. No toca ninguna caja") : ""}${t("Falta cubrir", pesos(e.falta), e.falta ? "Sin reservar ni entregar" : "Cubierto", e.falta ? "neg" : "")}</div>
+    <p class="muted small" style="margin:-4px 0 10px">Si los dueños la transfieren desde la cuenta del banco, elegí <b>${esc(EF_DUENOS)}</b>: queda registrada la entrega, pero no descuenta de Retiros de caja ni del Fondo de dueños.</p>
+    <div class="grid">${t("Total de la semana", pesos(e.total))}${t("Entregado", pesos(e.ent), "", e.ent ? "pos" : "")}${t("Reservado", pesos(e.res), "De Retiros de caja o Fondo de dueños")}${e.trf ? t("A transferir por los dueños", pesos(e.trf), "Transferencia pendiente. No toca ninguna caja") : ""}${t("Falta cubrir", pesos(e.falta), e.falta ? "Sin reservar ni entregar" : "Cubierto", e.falta ? "neg" : "")}</div>
     ${fuentes.length ? `<h3 style="margin:14px 0 8px;font-size:1em">De dónde puede salir</h3><div class="grid">${fuentes.map(sal).join("")}</div>` : ""}
-    ${e.ps.length ? `<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Fecha</th><th>Sale de</th><th class="n">Monto</th><th class="n">Estado</th></tr></thead><tbody>${e.ps.map(fila).join("")}</tbody></table></div><p class="muted small" style="margin:6px 0 0">${e.ps.some(p => !p.ed) ? `Tocá una fila para ver su ficha en ${e.ps.some(p => p.fuente === "Fondo de dueños") && e.ps.some(p => p.fuente === "Retiros de caja") ? "Retiros de caja o Fondo de dueños" : esc(e.ps.find(p => !p.ed).fuente)}.` : ""}${e.ps.some(p => p.ed) ? " Lo del efectivo de dueños se marca o se borra desde acá." : ""}</p>` : ""}
+    ${e.ps.length ? `<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Fecha</th><th>Sale de</th><th class="n">Monto</th><th class="n">Estado</th></tr></thead><tbody>${e.ps.map(fila).join("")}</tbody></table></div><p class="muted small" style="margin:6px 0 0">${e.ps.some(p => !p.ed) ? `Tocá una fila para ver su ficha en ${e.ps.some(p => p.fuente === "Fondo de dueños") && e.ps.some(p => p.fuente === "Retiros de caja") ? "Retiros de caja o Fondo de dueños" : esc(e.ps.find(p => !p.ed).fuente)}.` : ""}${e.ps.some(p => p.ed) ? " Lo transferido por los dueños se marca o se borra desde acá." : ""}</p>` : ""}
     ${reciboPropHtml(sem, e, st)}
     ${puede.length ? `<h3 style="margin:14px 0 8px;font-size:1em">Reservar o entregar</h3><form class="f" id="fPropRes">
       <input type="hidden" name="semana" value="${esc(sem)}">
@@ -1320,7 +1320,7 @@ function cardPagoProp(sem) {
       <label class="fl">Monto<input id="pr_monto" name="monto" inputmode="decimal" required value="${propSugerido(sem, "$") || ""}"></label>
       <label class="fl">Moneda<select id="pr_mon" name="moneda">${opts(["$","US$"], "$")}</select></label>
       <label class="fl">Fecha de entrega<input id="pr_fecha" name="fecha" type="date" value="${esc(fDef)}"></label>
-      <label class="fl">Estado<select id="pr_est" name="estado">${opts(puede[0] === EF_DUENOS ? ["Pendiente (todavía no la trajeron)", "Ya entregada"] : ["Reservar", "Ya entregada"], puede[0] === EF_DUENOS ? "Pendiente (todavía no la trajeron)" : "Reservar")}</select></label>
+      <label class="fl">Estado<select id="pr_est" name="estado">${opts(puede[0] === EF_DUENOS ? ["Pendiente (todavía no la transfirieron)", "Ya entregada"] : ["Reservar", "Ya entregada"], puede[0] === EF_DUENOS ? "Pendiente (todavía no la transfirieron)" : "Reservar")}</select></label>
       <div class="btns wide"><button class="b primary" type="submit" ${roOnly(2)}>Guardar</button><span class="muted small">El monto viene precargado con ${e.falta ? "lo que falta cubrir" : "el total"} de esta semana; si querés otro, cambialo. Si es en dólares, poné el monto en dólares: se cuenta a $${nf0.format(S.cfg.cotizacion)}.${!e.falta && e.ps.length ? " Ojo: la semana ya está cubierta, si la pasás a otro lado borrá la reserva anterior." : ""}</span></div>
     </form>` : ""}
   </div>`;
@@ -2177,7 +2177,7 @@ document.addEventListener("click", async ev => {
       else { tab = "fuerte"; ui.editing = {cf: r.id}; }
       render(); window.scrollTo(0, 0); if (r.tipo === "mov") $("#fMov")?.scrollIntoView({block: "center"}); break; }
     case "edHecha": { const x = S.propinasEfectivo.find(y => y.id === id); if (!x || x.estado === "Entregada") break;
-      if (await patch("propinasEfectivo", id, {estado: "Entregada", fecha: today()})) toast("Propina entregada con efectivo de dueños. No se descontó de ningún saldo" + (await chequearPropEntregada(x.semanaPropina, id) ? ". La semana quedó entregada" : "")); break; }
+      if (await patch("propinasEfectivo", id, {estado: "Entregada", fecha: today()})) toast("Propina entregada por transferencia de los dueños. No se descontó de ningún saldo" + (await chequearPropEntregada(x.semanaPropina, id) ? ". La semana quedó entregada" : "")); break; }
     case "edBorrar": { const x = S.propinasEfectivo.find(y => y.id === id); if (!x) break;
       const st = S.semanasPropina.find(s => s.id === x.semanaPropina) || {};
       try { await db.collection("propinasEfectivo").doc(id).delete(); if (st.entregada && x.estado === "Entregada") await save("semanasPropina", x.semanaPropina, {acreditada: !!st.acreditada, entregada: false}); toast("Borrado"); } catch (e) { toast("No se pudo borrar"); } break; }
@@ -2247,7 +2247,7 @@ document.addEventListener("submit", async ev => {
     if (d.desde === EF_DUENOS) {
       if (!(await save("propinasEfectivo", nid, {semanaPropina: sem, fecha, monto, moneda: u ? "US$" : "$", cotizacion: u ? cot : null, estado: hecha ? "Entregada" : "Pendiente", notas: "Desde Propinas", cargadoPor: S.perfil?.nombre || ""}))) return;
       const fin = hecha && await chequearPropEntregada(sem, nid, u ? monto * cot : monto);
-      toast(hecha ? "Entregada con efectivo de dueños. No se descontó de ningún saldo" + (fin ? ". La semana quedó entregada" : "") : "Anotada como pendiente con efectivo de dueños. Marcala entregada cuando la traigan");
+      toast(hecha ? "Entregada por transferencia de los dueños. No se descontó de ningún saldo" + (fin ? ". La semana quedó entregada" : "") : "Anotada como pendiente de transferir por los dueños. Marcala entregada cuando la transfieran");
       render(); return;
     }
     if (!FUENTES.includes(d.desde)) { toast("Elegí de dónde sale"); return; }
@@ -2383,7 +2383,7 @@ document.addEventListener("change", async ev => {
   } else if (t.id === "pr_desde" || t.id === "pr_mon") {
     const mo = $("#pr_monto"); if (mo) mo.value = propSugerido($("#fPropRes [name=semana]")?.value || ui.semana, $("#pr_mon")?.value) || "";
     if (t.id === "pr_desde") {
-    const es = $("#pr_est"); if (es) { const ya = es.value === "Ya entregada"; es.innerHTML = opts(t.value === EF_DUENOS ? ["Pendiente (todavía no la trajeron)", "Ya entregada"] : ["Reservar", "Ya entregada"], ya ? "Ya entregada" : t.value === EF_DUENOS ? "Pendiente (todavía no la trajeron)" : "Reservar"); } }
+    const es = $("#pr_est"); if (es) { const ya = es.value === "Ya entregada"; es.innerHTML = opts(t.value === EF_DUENOS ? ["Pendiente (todavía no la transfirieron)", "Ya entregada"] : ["Reservar", "Ya entregada"], ya ? "Ya entregada" : t.value === EF_DUENOS ? "Pendiente (todavía no la transfirieron)" : "Reservar"); } }
   } else if (t.id === "pr_recibe") {
     const cur = S.semanasPropina.find(s => s.id === ui.semana) || {};
     if (await save("semanasPropina", ui.semana, {acreditada: !!cur.acreditada, entregada: !!cur.entregada, recibe: t.value || null})) toast(t.value ? "Guardado a quién se entrega" : "Sacado");
