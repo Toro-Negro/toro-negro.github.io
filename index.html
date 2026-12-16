@@ -124,6 +124,16 @@ tr.click:hover td{background:var(--surface-2)}
 .recien{margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--good-soft,#e8f3ec)}
 .lnk{color:inherit;text-decoration:underline;text-decoration-color:var(--line,#ccc);text-underline-offset:3px}.lnk:hover{text-decoration-color:currentColor}
 .card.plegada > form,.card.plegada > p.muted{display:none}
+/* buscador de personas (mismo en Adelantos, Propinas y Plata de caja fuerte) */
+.pp{position:relative}@media (min-width:600px){.f .pp:not(.wide){grid-column:span 2}}@media (max-width:599px){.f .pp{grid-column:1/-1}}.ppBox{position:relative}.ppQ{padding-left:30px!important;padding-right:64px!important}
+.ppBox::before{content:"⌕";position:absolute;left:10px;top:50%;transform:translateY(-52%);color:var(--muted);font-size:16px;pointer-events:none}
+.ppCnt{position:absolute;right:10px;top:50%;transform:translateY(-50%);pointer-events:none;font-size:11.5px;color:var(--muted)}
+.ppList{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:40;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);max-height:300px;overflow-y:auto;font-size:14px;color:var(--fg);min-width:min(320px,86vw)}
+.ppGrp{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);background:var(--surface-2);position:sticky;top:0}
+.ppGrp button{all:unset;cursor:pointer;color:var(--accent);text-transform:none;letter-spacing:0;font-weight:600}.ppGrp button:focus-visible{outline:2px solid var(--accent)}
+.ppOpt{padding:8px 10px;cursor:pointer;border-top:1px solid var(--line);line-height:1.3}.ppOpt:first-child{border-top:0}.ppOpt.act,.ppOpt:hover{background:var(--accent-soft)}.ppOpt.sel{font-weight:600}
+.ppOpt mark{background:var(--warn-soft);color:inherit;border-radius:2px;padding:0 1px}.ppOpt .ppMeta{color:var(--muted)}
+.ppNada{padding:10px;color:var(--muted);font-size:13px;line-height:1.4}.ppNada .b{margin-top:6px}
 .login{max-width:380px;margin:40px auto 0;display:grid;gap:12px}
 .login .logo-big{height:64px;width:auto;justify-self:center;border-radius:8px;background:#fff;padding:4px 8px}
 .who{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
@@ -228,8 +238,67 @@ const estadoPersona = p => p.baja && p.baja < today() ? "Baja" : (p.alta && p.al
 // Opciones del selector de personas: "Nombre · Sector · Estado", activos arriba y bajas al final.
 const personaOptLbl = p => { const est = estadoPersona(p); return [p.nombre, p.sector === "Sala" ? "Salón" : p.sector, est === "Activo" && p.baja === today() ? "Último día hoy" : est].filter(Boolean).join(" · "); };
 const personaOpts = (lista, selId) => { const o = p => `<option value="${esc(p.id)}" ${p.id === selId ? "selected" : ""}>${esc(personaOptLbl(p))}</option>`, act = lista.filter(p => estadoPersona(p) !== "Baja"), baj = lista.filter(p => estadoPersona(p) === "Baja"); return baj.length ? (act.length ? `<optgroup label="Activos">${act.map(o).join("")}</optgroup>` : "") + `<optgroup label="Bajas">${baj.map(o).join("")}</optgroup>` : act.map(o).join(""); };
+/* Buscador de personas: un solo componente para Persona (Adelantos), Entregada a (Propinas), Persona y Asociar a empleado (Plata de caja fuerte).
+   Filtra por nombre o sector mientras se escribe (sin mayúsculas ni tildes). Grupos Activos y Bajas (plegadas, salvo al buscar).
+   Modo id: guarda el id en un input oculto (con el id y name de siempre) y le dispara "change". Modo texto: el campo es texto libre y la lista solo sugiere. */
+const sinTilde = t => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const personaPick = ({id, name, sel = "", label, vacio = "", texto = false, prov = false, attrs = "", wrap = "", cls = ""}) => {
+  const per = !texto && sel ? S.personal.find(p => p.id === sel) : null;
+  return `<div class="fl pp${cls ? " " + cls : ""}" data-pp="${esc(id)}" ${vacio ? `data-vacio="${esc(vacio)}"` : ""} ${texto ? 'data-texto="1"' : ""} ${prov ? 'data-prov="1"' : ""} ${wrap}><span>${label}</span><div class="ppBox">
+    ${texto ? "" : `<input type="hidden" id="${esc(id)}" name="${esc(name)}" value="${esc(per ? per.id : "")}">`}
+    <input class="ppQ" ${texto ? `id="${esc(id)}" name="${esc(name)}"` : `id="${esc(id)}_q"`} type="text" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="${esc(label)}" placeholder="${texto ? "Escribí o buscá…" : vacio ? vacio + " · buscá por nombre o sector" : "Buscá por nombre o sector…"}" value="${esc(texto ? sel : per ? personaOptLbl(per) : "")}" ${attrs}>
+    <span class="ppCnt"></span><div class="ppList" role="listbox" hidden></div></div></div>`;
+};
+const ppMark = (t, terms) => { let h = esc(t); if (!terms.length) return h; const base = sinTilde(t), marks = Array(t.length).fill(false);
+  terms.forEach(q => { let i = base.indexOf(q); while (q && i >= 0) { for (let k = i; k < i + q.length && k < t.length; k++) marks[k] = true; i = base.indexOf(q, i + q.length); } });
+  let out = "", on = false; [...t].forEach((c, k) => { if (marks[k] !== on) { out += marks[k] ? "<mark>" : "</mark>"; on = marks[k]; } out += esc(c); }); return out + (on ? "</mark>" : ""); };
+function ppBuild(w) {
+  const q = w.querySelector(".ppQ"), list = w.querySelector(".ppList"), cnt = w.querySelector(".ppCnt"), texto = !!w.dataset.texto;
+  const hid = texto ? null : w.querySelector("input[type=hidden]"), selId = hid?.value || "";
+  const terms = w.dataset.typed === "1" ? sinTilde(q.value).split(/\s+/).filter(Boolean) : [];
+  const todos = sortBy(S.personal, "nombre"), sec = p => p.sector === "Sala" ? "Salón" : p.sector || "";
+  const pasa = p => terms.every(t => sinTilde(p.nombre).includes(t) || sinTilde(sec(p)).includes(t) || sinTilde(p.sector).includes(t));
+  const vis = todos.filter(pasa), act = vis.filter(p => estadoPersona(p) !== "Baja"), baj = vis.filter(p => estadoPersona(p) === "Baja");
+  const yaPer = new Set(todos.map(p => sinTilde(p.nombre)));
+  const provs = w.dataset.prov ? [...new Set([...S.pagos.map(p => p.proveedor), ...(S.proveedores || []).map(p => p.nombre)].filter(Boolean))].filter(n => !yaPer.has(sinTilde(n)) && terms.every(t => sinTilde(n).includes(t))).sort() : [];
+  const abrirBajas = terms.length > 0 || w.dataset.bajas === "1";
+  const opt = p => { const est = estadoPersona(p), e2 = est === "Activo" && p.baja === today() ? "Último día hoy" : est;
+    return `<div class="ppOpt${p.id === selId ? " sel" : ""}" role="option" data-v="${esc(p.id)}" data-n="${esc(p.nombre)}">${ppMark(p.nombre, terms)}<span class="ppMeta">${[sec(p) ? ppMark(sec(p), terms) : "", esc(e2)].filter(Boolean).map(x => " · " + x).join("")}</span></div>`; };
+  let h = "";
+  if (w.dataset.vacio && !terms.length) h += `<div class="ppOpt${selId ? "" : " sel"}" role="option" data-v="" data-n=""><span class="ppMeta">${esc(w.dataset.vacio)}</span></div>`;
+  if (act.length) h += `<div class="ppGrp">Activos (${act.length})</div>` + act.map(opt).join("");
+  if (baj.length) h += `<div class="ppGrp">Bajas (${baj.length})${terms.length ? "" : `<button type="button" data-ppbajas="1">${abrirBajas ? "ocultar ▴" : "mostrar ▾"}</button>`}</div>` + (abrirBajas ? baj.map(opt).join("") : "");
+  if (provs.length) h += `<div class="ppGrp">Proveedores (${provs.length})</div>` + provs.map(n => `<div class="ppOpt" role="option" data-v="${esc(n)}" data-n="${esc(n)}">${ppMark(n, terms)}</div>`).join("");
+  if (!vis.length && !provs.length) h += `<div class="ppNada">${terms.length ? `No hay nadie con "${esc(q.value.trim())}".` : "No hay personas cargadas."}${texto && terms.length ? " Se guarda tal cual lo escribiste." : ""}${niv("personal") >= 2 && !texto ? `<br><button class="b small" type="button" data-act="perDesdeAdel" data-nombre="${esc(q.value.trim())}">Crearla en Personal</button>` : ""}</div>`;
+  list.innerHTML = h; list.hidden = false; q.setAttribute("aria-expanded", "true");
+  cnt.textContent = terms.length ? `${vis.length + provs.length} de ${todos.length}` : "";
+}
+function ppCerrar(w) { const q = w.querySelector(".ppQ"), list = w.querySelector(".ppList"); list.hidden = true; q.setAttribute("aria-expanded", "false"); w.querySelector(".ppCnt").textContent = "";
+  if (!w.dataset.texto && w.dataset.typed === "1") { const hid = w.querySelector("input[type=hidden]");
+    if (!q.value.trim() && hid.value) { hid.value = ""; hid.dispatchEvent(new Event("change", {bubbles: true})); }
+    const per = S.personal.find(p => p.id === hid.value); q.value = per ? personaOptLbl(per) : ""; }
+  w.dataset.typed = "0"; }
+function ppElegir(w, o) { const q = w.querySelector(".ppQ");
+  if (w.dataset.texto) { q.value = o.dataset.n; w.dataset.typed = "0"; ppCerrar(w); q.dispatchEvent(new Event("change", {bubbles: true})); return; }
+  const hid = w.querySelector("input[type=hidden]"), per = S.personal.find(p => p.id === o.dataset.v), cambio = hid.value !== (o.dataset.v || "");
+  hid.value = o.dataset.v || ""; q.value = per ? personaOptLbl(per) : ""; w.dataset.typed = "0"; ppCerrar(w);
+  if (cambio) hid.dispatchEvent(new Event("change", {bubbles: true})); }
+document.addEventListener("focusin", ev => { const q = ev.target; if (!q.classList?.contains("ppQ")) return; const w = q.closest(".pp"); w.dataset.typed = "0"; ppBuild(w); if (!w.dataset.texto) setTimeout(() => q.select(), 0); });
+document.addEventListener("focusout", ev => { const q = ev.target; if (!q.classList?.contains("ppQ")) return; const w = q.closest(".pp"); setTimeout(() => { if (!w.contains(document.activeElement)) ppCerrar(w); }, 150); });
+document.addEventListener("input", ev => { const q = ev.target; if (!q.classList?.contains("ppQ")) return; const w = q.closest(".pp"); w.dataset.typed = "1"; ppBuild(w); });
+document.addEventListener("mousedown", ev => { if (ev.target.closest?.(".ppList")) ev.preventDefault(); });
+document.addEventListener("click", ev => { const w = ev.target.closest?.(".pp"); if (!w) return;
+  if (ev.target.closest("[data-ppbajas]")) { w.dataset.bajas = w.dataset.bajas === "1" ? "0" : "1"; ppBuild(w); w.querySelector(".ppQ").focus(); return; }
+  const o = ev.target.closest(".ppOpt"); if (o) ppElegir(w, o); });
+document.addEventListener("keydown", ev => { const q = ev.target; if (!q.classList?.contains("ppQ")) return; const w = q.closest(".pp"), list = w.querySelector(".ppList");
+  if (ev.key === "Escape" && !list.hidden) { ev.preventDefault(); ppCerrar(w); return; }
+  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); if (list.hidden) ppBuild(w); const os = [...list.querySelectorAll(".ppOpt")]; if (!os.length) return;
+    let i = os.findIndex(o => o.classList.contains("act")); os.forEach(o => o.classList.remove("act"));
+    i = ev.key === "ArrowDown" ? (i + 1) % os.length : (i <= 0 ? os.length - 1 : i - 1); os[i].classList.add("act"); os[i].scrollIntoView({block: "nearest"}); return; }
+  if (ev.key === "Enter" && !list.hidden) { const os = [...list.querySelectorAll(".ppOpt")], o = os.find(x => x.classList.contains("act")) || (w.dataset.typed === "1" && os.filter(x => x.dataset.v).length === 1 ? os.find(x => x.dataset.v) : null);
+    if (o) { ev.preventDefault(); ppElegir(w, o); } else if (!w.dataset.texto) ev.preventDefault(); } });
 // Retiros asociados a un empleado (jornales pagados por afuera): salidas de Retiros de caja y del Fondo de dueños con empleadoId
-const empSelHtml = (id, sel, visible) => `<label class="fl wide" id="${id}L" ${visible ? "" : "hidden"}>Asociar a empleado (opcional)<select id="${id}" name="empleadoId" style="max-width:440px"><option value="">Sin asociar</option>${personaOpts(sortBy(S.personal, "nombre"), sel || "")}</select></label>`;
+const empSelHtml = (id, sel, visible) => personaPick({id, name: "empleadoId", sel: sel || "", label: "Asociar a empleado (opcional)", vacio: "Sin asociar", cls: "wide", wrap: `id="${id}L" style="max-width:440px" ${visible ? "" : "hidden"}`});
 const empTag = x => { const per = x.empleadoId && S.personal.find(p => p.id === x.empleadoId); return per ? ` <span class="pill acc" title="Asociado a empleado">${esc(per.nombre)}</span>` : ""; };
 const retirosDe = per => sortBy([
   ...(niv("cfuerte") ? S.cajaFuerte.filter(x => x.empleadoId === per.id).map(x => ({id: x.id, k: "cf", fecha: x.fecha, fuente: "Retiros de caja", motivo: x.motivo, p: x.pesos || 0, u: x.dolares || 0, pend: cfPend(x)})) : []),
@@ -779,7 +848,7 @@ function formMov(e) {
       <label class="fl wide">Motivo<input id="m_concepto" name="concepto" required value="${esc(e.concepto || "")}" placeholder="Aporte de los dueños, retiro de la caja del restorán, pago de jornal…"></label>
       <label class="fl">Categoría<select id="m_cat" name="categoria">${opts(catsAll(), e.categoria || "Aporte de socio")}<option value="__nuevo">+ Otra categoría…</option></select></label>
       <label class="fl" id="m_catNuevaL" hidden>Nombre de la categoría nueva<input id="m_catNueva" name="catNueva"></label>
-      <label class="fl">Persona (quién entrega o recibe)<input id="m_persona" name="persona" list="dlPersonas" value="${esc(e.persona || "")}"></label>
+      ${personaPick({id: "m_persona", name: "persona", sel: e.persona || "", label: "Persona (quién entrega o recibe)", texto: true, prov: true})}
       ${empSelHtml("m_emp", e.empleadoId, (e.tipo || "Ingreso") === "Egreso")}
       ${e.notas ? `<p class="muted small wide" style="margin:0">Notas: ${esc(e.notas)}</p>` : ""}
       ${notaVinc(e)}
@@ -1005,7 +1074,7 @@ function vAdelantos() {
   ${plegCard("adelPorEmp", "Por empleado", false)}${ui.abiertos.has("adelPorEmp") ? `<p class="muted small" style="margin:6px 0 8px">Todos los que tienen adelantos. Tocá una persona para ver su desglose por mes.</p>${adelPorEmpleadoHtml(null)}` : ""}</div>
   ${plegCard("adel", e.id ? "Editar adelanto" + (S.personal.some(p => p.id === e.personaId) && niv("personal") >= 1 ? `<button class="b small" type="button" data-act="fichaAdel" data-id="${e.personaId}" style="float:right;text-transform:none;letter-spacing:normal;font-weight:600">Ver ficha de ${esc(nombreAdel(e).split(" ")[0])} →</button>` : "") : "Nuevo adelanto", !!e.id || !!ui.adelPara)}
     <form class="f" id="fAdel">
-      <label class="fl">Persona<select id="ad_emp" name="personaId" required><option value="">Elegí…</option>${(() => { const selId = e.id ? (e.personaId || S.personal.find(p => p.nombre === e.empleado)?.id) : ui.adelPara; return personaOpts(sortBy(S.personal, "nombre").filter(p => estadoPersona(p) !== "Baja" || p.id === selId), selId); })()}</select></label>
+      ${personaPick({id: "ad_emp", name: "personaId", label: "Persona", sel: (e.id ? (e.personaId || S.personal.find(p => p.nombre === e.empleado)?.id) : ui.adelPara) || ""})}
       ${niv("personal") >= 2 ? `<div class="fl small muted" style="align-self:end">¿No está en la lista? <button class="b small" type="button" data-act="perDesdeAdel">Crearla en Personal</button></div>` : ""}
       <label class="fl">Fecha<input id="ad_fecha" name="fecha" type="date" required value="${esc(e.fecha || today())}"></label>
       <label class="fl">Monto<span style="display:flex;gap:6px"><select id="ad_mon" name="moneda" aria-label="Moneda" style="width:auto">${opts(["$", "US$"], e.dolares ? "US$" : "$")}</select><input id="ad_monto" name="monto" inputmode="decimal" required value="${e.dolares ?? e.monto ?? ""}" style="flex:1;min-width:0"></span><span class="muted small" id="ad_eq">${adelEqTxt(e.dolares ? "US$" : "$", e.dolares ?? e.monto, e.dolares ? e.cotizacion : null)}</span></label>
@@ -1052,18 +1121,17 @@ function enLetras(n) {
 }
 const nroRecibo = sem => "PR-" + sem;
 function reciboPropHtml(sem, e, st) {
-  const lista = sortBy(S.personal.filter(p => estadoPersona(p) === "Activo" || p.id === st.recibe), "nombre");
   const per = S.personal.find(p => p.id === st.recibe), verCI = priv("documentos");
   const faltaCI = per && verCI && !(per.documento || "").trim();
   return `<h3 style="margin:14px 0 8px;font-size:1em">Recibo para firmar</h3><div class="f">
-    <label class="fl">Entregada a<select id="pr_recibe" ${roOnly(2)}><option value="">Elegí la persona…</option>${personaOpts(lista, st.recibe)}</select></label>
+    ${personaPick({id: "pr_recibe", name: "recibe", label: "Entregada a", sel: st.recibe || "", vacio: "Sin elegir", attrs: roOnly(2)})}
     ${faltaCI ? `<label class="fl">C.I. de ${esc(per.nombre)}<input id="pr_ci" inputmode="numeric" placeholder="No está en su ficha"></label>` : per && verCI ? `<div class="fl small muted" style="align-self:end">C.I. cargada en su ficha, sale en el recibo</div>` : ""}
     <div class="btns wide"><button class="b" type="button" data-act="reciboProp" data-id="${esc(sem)}" ${e.ent ? "" : "disabled"}>Descargar recibo (PDF)</button><span class="muted small">${e.ent ? "Sale con lo ya entregado: " + pesos(e.ent) + (faltaCI ? ". La C.I. que pongas se guarda en su ficha." : "") : "Se habilita cuando hay algo entregado."}</span></div>
   </div>`;
 }
 async function descargarReciboProp(sem) {
   const st = S.semanasPropina.find(s => s.id === sem) || {}, per = S.personal.find(p => p.id === st.recibe);
-  if (!per) { toast("Elegí a quién se entrega la propina"); $("#pr_recibe")?.focus(); return; }
+  if (!per) { toast("Elegí a quién se entrega la propina"); $("#pr_recibe_q")?.focus(); return; }
   let ci = priv("documentos") ? (per.documento || "").trim() : "";
   if (priv("documentos") && !ci) {
     ci = ($("#pr_ci")?.value || "").trim();
@@ -1580,7 +1648,7 @@ function vPersonal() {
     ${ui.bpsVer ? (procesadas.length ? `<h3 style="margin:12px 0 4px">Procesadas</h3><div class="tbl-wrap" data-ult7="bps-proc"><table><tbody>${procesadas.map(({p, tipo, f, por}) => `<tr><td><span class="pill ${tipo === "alta" ? "good" : "bad"}">${tipo === "alta" ? "Alta" : "Baja"}</span></td><td>${esc(p.nombre)}</td><td class="small muted">Procesada el ${fmtD(f)} por ${esc(por || "")}</td><td class="n"><button class="b small" type="button" data-act="bpsUndo" data-tipo="${tipo}" data-id="${p.id}">Volver a pendiente</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="muted small">Todavía no se marcó ninguna desde la app.</p>`) : ""}</div>`;
   return `
   ${bpsCard}
-  ${e ? (ui.perEditar ? form(e) + bajaForm(e) : ver(e)) : ui.editing.per === "nuevo" ? form({}) : roOnly() ? "" : `<div class="card plegada"><button type="button" class="plegable" data-act="newPer" aria-expanded="false"><h3 style="margin:0">Nueva persona</h3><span class="muted">▸</span></button></div>`}
+  ${e ? (ui.perEditar ? form(e) + bajaForm(e) : ver(e)) : ui.editing.per === "nuevo" ? form(ui.perNuevoNombre ? {nombre: ui.perNuevoNombre} : {}) : roOnly() ? "" : `<div class="card plegada"><button type="button" class="plegable" data-act="newPer" aria-expanded="false"><h3 style="margin:0">Nueva persona</h3><span class="muted">▸</span></button></div>`}
   <div class="card">
     <div class="toolbar"><h3 style="margin:0">${n} personas activas</h3>
       <div class="btns" style="flex:1;justify-content:flex-end">
@@ -2225,7 +2293,7 @@ document.addEventListener("click", async ev => {
     case "delMov": if (pagoDe(S.movimientos.find(m => m.id === id))) { ui.borrarVinc = "mov:" + id; render(); break; } conf(async () => { await remove("movimientos", id); ui.editing.mov = null; }); break;
     case "goAdel": tab = "adelantos"; ui.editing = {adel: id}; render(); window.scrollTo(0, 0); break;
     case "darAdel": tab = "adelantos"; ui.editing = {}; ui.adelPara = id; render(); window.scrollTo(0, 0); $("#ad_monto")?.focus(); break;
-    case "perDesdeAdel": tab = "personal"; ui.editing = {per: "nuevo"}; render(); window.scrollTo(0, 0); break;
+    case "perDesdeAdel": tab = "personal"; ui.editing = {per: "nuevo"}; ui.perNuevoNombre = el.dataset.nombre || ""; render(); window.scrollTo(0, 0); break;
     case "editArq": ui.editing.arq = id; render(); break;
     case "cancelArq": ui.editing.arq = null; render(); break;
     case "delArq": conf(async () => { await remove("arqueos", id); ui.editing.arq = null; }); break;
@@ -2264,7 +2332,7 @@ document.addEventListener("click", async ev => {
     case "compMov": comprobanteMov(id); break;
     case "goProp": tab = "propinas"; ui.semana = id; ui.editing = {}; ui.resFicha = null; render(); $("#propPago")?.scrollIntoView({block: "start"}); break;
     case "propParte": { const r = reservas().find(x => x.k === id); if (!r) break; tab = tabFuente(r.fuente); ui.editing = {}; ui.resFicha = r.k; render(); $("#resCard")?.scrollIntoView({block: "start"}); break; }
-    case "newPer": ui.editing.per = "nuevo"; render(); $("#fPer input[name=nombre]")?.focus(); break;
+    case "newPer": ui.editing.per = "nuevo"; ui.perNuevoNombre = ""; render(); $("#fPer input[name=nombre]")?.focus(); break;
     case "fichaAdel": tab = "personal"; ui.editing = {per: id}; ui.perEditar = false; ui.bajaAbierta = null; render(); { const f = document.querySelector(".card.ficha"); window.scrollTo(0, f ? f.getBoundingClientRect().top + window.scrollY - 110 : 0); } break;
     case "editPer": ui.editing.per = id; ui.perEditar = false; ui.bajaAbierta = null; render(); window.scrollTo(0, 0); break;
     case "editTema": ui.editing = {tema: id}; ui.novAbierta = null; render(); window.scrollTo(0, 0); break;
