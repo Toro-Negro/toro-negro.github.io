@@ -194,7 +194,7 @@ function cajaTotales(desde, cuenta = FD) {
   let ing = 0, egr = 0, ajm = 0, us = 0;
   S.movimientos.forEach(m => { if (movCuenta(m) !== cuenta) return; if (desde && m.fecha < desde) return; if (m.estado === "Pendiente de pago") return; if (m.moneda === "US$") { us += (m.tipo === "Ingreso" ? 1 : -1) * (m.monto || 0); return; } if (m.dolares) us += (m.tipo === "Ingreso" ? 1 : -1) * m.dolares; const v = m.monto || 0; if (m.categoria === "Ajuste") ajm += m.tipo === "Ingreso" ? v : -v; else if (m.tipo === "Ingreso") ing += v; else egr += v; });
   let adel = 0;
-  S.adelantos.forEach(a => { if (a.estado !== "Entregado" || (cuenta === CF ? !deCF(a) : !deFondo(a))) return; if (desde && a.fecha < desde) return; adel += a.monto || 0; });
+  S.adelantos.forEach(a => { if (a.estado !== "Entregado" || (cuenta === CF ? !deCF(a) : !deFondo(a))) return; if (desde && a.fecha < desde) return; if (a.dolares) { us -= a.dolares; return; } adel += a.monto || 0; }); // adelanto en dólares: sale en US$ de la caja
   const ajA = desde ? {pesos: 0, usd: 0} : ajusteArq(cuenta), aj = ajA.pesos;
   return {ing, egr: egr + adel, adel, ajuste: aj, ajusteMov: ajm, saldo: ing - egr - adel + aj + ajm, usd: us + ajA.usd};
 }
@@ -220,7 +220,7 @@ function cfTotales() {
 function fuerteTotales() {
   let p = 0, u = 0;
   S.cajaFuerte.forEach(x => { if (cfPend(x)) return; const s = x.tipo === "Salida" ? -1 : 1; p += s * (x.pesos || 0); u += s * (x.dolares || 0); });
-  S.adelantos.forEach(a => { if (a.estado === "Entregado" && deRetiros(a)) p -= a.monto || 0; });
+  S.adelantos.forEach(a => { if (a.estado === "Entregado" && deRetiros(a)) { if (a.dolares) u -= a.dolares; else p -= a.monto || 0; } });
   const aj = ajusteArq("Retiros de caja"); p += aj.pesos; u += aj.usd;
   return {pesos: p, usd: u, equiv: p + u * S.cfg.cotizacion};
 }
@@ -342,7 +342,7 @@ const cfPend = x => x.tipo === "Salida" && x.estado === "Pendiente";
 function reservas(fuente) {
   const out = [], add = r => { if (!fuente || r.fuente === fuente || (FUENTES.includes(fuente) && FUENTES.includes(r.fuente))) out.push(r); }; // las tres son la misma plata
   S.pagos.forEach(p => formasDe(p).forEach((f, i) => { if (esReserva(f)) add({k: "pago:" + p.id + ":" + i, tipo: "pago", id: p.id, pagoId: p.id, i, fuente: f.desde, monto: Number(f.monto) || 0, moneda: p.moneda === "US$" ? "US$" : "$", para: (f.para || "").trim() || [p.proveedor, p.concepto].filter(Boolean).join(" · "), quien: p.proveedor || "", fecha: f.fecha || p.vencimiento || null, hecha: !!f.hecha, pago: p}); }));
-  S.adelantos.forEach(a => { if (a.estado !== "Entregado" && a.monto && (deFondo(a) || deRetiros(a) || deCF(a))) add({k: "adel:" + a.id, tipo: "adel", id: a.id, fuente: a.origen || "Fondo de dueños", monto: a.monto, moneda: "$", para: "Adelanto a " + (a.empleado || "") + (a.notas ? " · " + a.notas : ""), quien: a.empleado || "", fecha: a.fecha || null, hecha: false, reg: a}); });
+  S.adelantos.forEach(a => { if (a.estado !== "Entregado" && a.monto && (deFondo(a) || deRetiros(a) || deCF(a))) add({k: "adel:" + a.id, tipo: "adel", id: a.id, fuente: a.origen || "Fondo de dueños", monto: a.dolares || a.monto, moneda: a.dolares ? "US$" : "$", para: "Adelanto a " + (a.empleado || "") + (a.notas ? " · " + a.notas : ""), quien: a.empleado || "", fecha: a.fecha || null, hecha: false, reg: a}); });
   S.movimientos.forEach(m => { const pend = m.tipo === "Egreso" && m.estado === "Pendiente de pago"; if (!m.monto || !(pend || (m.tipo === "Egreso" && m.semanaPropina))) return;
     const bm = {tipo: "mov", id: m.id, fuente: movCuenta(m), para: m.semanaPropina ? semLbl(m.semanaPropina) : [m.concepto, m.categoria].filter(Boolean).join(" · ") || "Gasto", quien: m.semanaPropina ? "" : m.persona || "", fecha: m.fecha || null, hecha: !pend, reg: m, prop: m.semanaPropina || null};
     add({...bm, k: "mov:" + m.id, monto: m.monto, moneda: m.moneda === "US$" ? "US$" : "$"});
@@ -808,7 +808,7 @@ function formCF(e) {
 }
 /* historial unificado: todo lo de Fondo de dueños, Retiros de caja y Plata de caja fuerte, con su origen */
 function rowsUnif() {
-  const a = rowsCaja(null).map(m => { const i = m._k === "adel" ? {p: m.monto || 0, u: 0} : movImp(m); return {k: m._k, id: m.id, fecha: m.fecha, turno: m.turno, origen: m._origen, ent: m.tipo === "Ingreso", p: i.p, u: i.u, pend: m.estado === "Pendiente de pago", quien: m.persona || "", det: [m.concepto, m.notas].filter(Boolean).join(" · "), cat: m.categoria || "", reg: m}; });
+  const a = rowsCaja(null).map(m => { const i = movImp(m); return {k: m._k, id: m.id, fecha: m.fecha, turno: m.turno, origen: m._origen, ent: m.tipo === "Ingreso", p: i.p, u: i.u, pend: m.estado === "Pendiente de pago", quien: m.persona || "", det: [m.concepto, m.notas].filter(Boolean).join(" · "), cat: m.categoria || "", reg: m}; });
   const b = rowsFuerte().map(x => ({k: x._adel ? "adel" : "cf", id: x.id, fecha: x.fecha, turno: "", origen: RC, ent: x.tipo === "Entrada", p: x.pesos || 0, u: x.dolares || 0, pend: cfPend(x), quien: "", det: x.motivo || "", cat: x._adel ? "Adelanto de sueldo" : "", reg: x}));
   return sortBy([...a, ...b], "fecha", -1);
 }
@@ -841,9 +841,9 @@ function vCF() {
 /* movimientos (los usan la pantalla y el PDF). rowsCaja(cuenta): movimientos de esa cuenta y sus adelantos; null = Fondo de dueños y Plata de caja fuerte juntos */
 const rowsCaja = (cuenta = FD) => sortBy([
   ...S.movimientos.filter(m => !cuenta || movCuenta(m) === cuenta).map(m => ({...m, _k: "mov", _origen: movCuenta(m)})),
-  ...S.adelantos.filter(a => a.estado === "Entregado" && (cuenta === CF ? deCF(a) : cuenta === FD ? deFondo(a) : deFondo(a) || deCF(a))).map(a => ({id: a.id, fecha: a.fecha, turno: a.turno, tipo: "Egreso", categoria: "Adelanto de sueldo", concepto: "Adelanto", persona: a.empleado, monto: a.monto, moneda: "$", notas: a.notas, _k: "adel", _origen: deCF(a) ? CF : FD}))
+  ...S.adelantos.filter(a => a.estado === "Entregado" && (cuenta === CF ? deCF(a) : cuenta === FD ? deFondo(a) : deFondo(a) || deCF(a))).map(a => ({id: a.id, fecha: a.fecha, turno: a.turno, tipo: "Egreso", categoria: "Adelanto de sueldo", concepto: "Adelanto a " + (a.empleado || "") + (a.dolares ? " (" + pesos(a.monto) + " a $" + nf0.format(a.cotizacion || S.cfg.cotizacion) + ")" : ""), persona: a.empleado, monto: a.dolares || a.monto, moneda: a.dolares ? "US$" : "$", cotizacion: a.dolares ? a.cotizacion : null, notas: a.notas, _k: "adel", _origen: deCF(a) ? CF : FD}))
 ], "fecha", -1);
-const rowsFuerte = () => sortBy([...S.cajaFuerte, ...S.adelantos.filter(a => a.estado === "Entregado" && deRetiros(a)).map(a => ({id: a.id, fecha: a.fecha, tipo: "Salida", pesos: a.monto, motivo: "Adelanto de sueldo: " + a.empleado, _adel: true}))], "fecha", -1);
+const rowsFuerte = () => sortBy([...S.cajaFuerte, ...S.adelantos.filter(a => a.estado === "Entregado" && deRetiros(a)).map(a => ({id: a.id, fecha: a.fecha, tipo: "Salida", pesos: a.dolares ? null : a.monto, dolares: a.dolares || null, motivo: "Adelanto de sueldo: " + a.empleado, _adel: true}))], "fecha", -1);
 
 /* PDF de movimientos por fechas: todo junto (Plata de caja fuerte) o un solo origen */
 const MP_PER = [["todo", "Todo"], ["ult10", "Últimos 10 días"], ["mes", "Este mes"], ["rango", "Entre fechas"]];
@@ -1008,7 +1008,7 @@ function vAdelantos() {
       <label class="fl">Persona<select id="ad_emp" name="personaId" required><option value="">Elegí…</option>${(() => { const selId = e.id ? (e.personaId || S.personal.find(p => p.nombre === e.empleado)?.id) : ui.adelPara; return personaOpts(sortBy(S.personal, "nombre").filter(p => estadoPersona(p) !== "Baja" || p.id === selId), selId); })()}</select></label>
       ${niv("personal") >= 2 ? `<div class="fl small muted" style="align-self:end">¿No está en la lista? <button class="b small" type="button" data-act="perDesdeAdel">Crearla en Personal</button></div>` : ""}
       <label class="fl">Fecha<input id="ad_fecha" name="fecha" type="date" required value="${esc(e.fecha || today())}"></label>
-      <label class="fl">Monto ($)<input id="ad_monto" name="monto" inputmode="decimal" required value="${e.monto ?? ""}"></label>
+      <label class="fl">Monto<span style="display:flex;gap:6px"><select id="ad_mon" name="moneda" aria-label="Moneda" style="width:auto">${opts(["$", "US$"], e.dolares ? "US$" : "$")}</select><input id="ad_monto" name="monto" inputmode="decimal" required value="${e.dolares ?? e.monto ?? ""}" style="flex:1;min-width:0"></span><span class="muted small" id="ad_eq">${adelEqTxt(e.dolares ? "US$" : "$", e.dolares ?? e.monto, e.dolares ? e.cotizacion : null)}</span></label>
       <label class="fl">¿De dónde sale la plata?<select id="ad_origen" name="origen" required>${opts(conVieja(ADEL_ORIGEN, e.origen || (e.id ? FD : "")), e.origen || (e.id ? FD : CF))}</select></label>
       <label class="fl">Estado<select id="ad_estado" name="estado">${opts(["Entregado","Pendiente de entrega"], e.estado || "Entregado")}</select></label>
       <label class="fl wide">Notas<input id="ad_notas" name="notas" value="${esc(e.notas || "")}"></label>
@@ -1259,6 +1259,8 @@ function comprobanteMov(id) {
     archivo: `comprobante_${ent ? "entrada" : "salida"}_fondo_${fecha}_${archNom(quien || mot).slice(0, 40)}`
   });
 }
+/* adelanto en dólares: se pasa a pesos con la cotización guardada (la del adelanto si ya estaba cargado en dólares) */
+const adelEqTxt = (mon, v, cot) => { if (mon !== "US$") return ""; const c = cot || S.cfg.cotizacion, n = numIn(v); return n ? `= ${pesos(n * c)} a $${nf0.format(c)}. Queda en pesos en la ficha y sale en dólares de la caja fuerte.` : `Se pasa a pesos a $${nf0.format(c)}.`; };
 function comprobanteAdel(id) {
   const a = S.adelantos.find(x => x.id === id); if (!a) return;
   const nom = nombreAdel(a), per = S.personal.find(p => p.id === a.personaId) || perDeNombre(a.empleado);
@@ -1276,6 +1278,7 @@ function comprobanteAdel(id) {
     doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(90); doc.text("ADELANTO ACTUAL", x + 3, y + 4.5);
     doc.setTextColor(0); doc.setFontSize(10.5); doc.text(fmtD(a.fecha), x + 3, y + 10); if (emp) { doc.setFont("helvetica", "normal"); doc.text("Sale de: " + (a.origen || "Fondo de dueños"), x + 30, y + 10); }
     doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.text(pesos(a.monto), x + bw - 3, y + 10, {align: "right"});
+    if (a.dolares) { doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.text(`Entregado en dólares: ${usd(a.dolares)} a $${nf0.format(a.cotizacion || S.cfg.cotizacion)}`, x + bw - 3, y + 4.5, {align: "right"}); }
     if (a.notas) { doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text(corto("Nota: " + a.notas, 110), x + 3, y + 14.8); }
     y += (a.notas ? 17 : 12.5) + 5;
     // historial chico del mes
@@ -1298,8 +1301,8 @@ function comprobanteAdel(id) {
     if (viejos.length) { doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.text(`Además queda sin descontar de meses anteriores: ${pesos(tViejos)} (${viejos.length} ${viejos.length === 1 ? "adelanto" : "adelantos"}).`, x, y + 4.5); }
   };
   comprobantePdf({
-    titulo: "Comprobante de adelanto de sueldo", nro: nroComp("AD", a.id), monto: a.monto || 0, moneda: "$", fecha: fA,
-    porque: "", concepto: "Adelanto de sueldo, que se descuenta completo de mi próximo sueldo",
+    titulo: "Comprobante de adelanto de sueldo", nro: nroComp("AD", a.id), monto: a.dolares || a.monto || 0, moneda: a.dolares ? "US$" : "$", fecha: fA,
+    porque: "", concepto: a.dolares ? `Adelanto de sueldo en dólares, equivalente a ${pesos(a.monto)} con la cotización de $${nf0.format(a.cotizacion || S.cfg.cotizacion)}, que se descuenta completo de mi próximo sueldo` : "Adelanto de sueldo, que se descuenta completo de mi próximo sueldo",
     detalle: [], cuerpo, aclaracion: true, firmaIzq: "Firma del empleado que recibe el adelanto",
     recibe: nom + (per?.cargo ? " · " + per.cargo : "") + (per?.sector ? " · " + (per.sector === "Sala" ? "Salón" : per.sector) : ""), conCI: true, ci,
     archivo: `comprobante_adelanto_${fA}_${archNom(nom)}`
@@ -2425,11 +2428,14 @@ document.addEventListener("submit", async ev => {
       if (pgV && (Math.abs(mOld - mNew) > 0.004 || old.fecha !== rec.fecha)) { const sp = await syncPago(old.pagoId, "Retiros de caja", mOld, mNew, rec.fecha); if (sp) { toast("Guardado. También se actualizó el pago a " + (sp.proveedor || "") + " en Pagos y vencimientos"); ui.editing.cf = null; render(); return; } }
       toast(avisos.length ? "Guardado. Ojo: " + avisos.join(" · ") : rec.estado === "Pendiente" ? "Guardado. Queda reservada hasta que la marques hecha" : "Guardado"); ui.editing.cf = null; render(); }
   } else if (f.id === "fAdel") {
-    const monto = numIn(d.monto); const per = S.personal.find(p => p.id === d.personaId);
-    if (!per || !monto) { toast("Elegí la persona y el monto"); return; }
+    const valor = numIn(d.monto); const per = S.personal.find(p => p.id === d.personaId);
+    if (!per || !valor) { toast("Elegí la persona y el monto"); return; }
     const old = S.adelantos.find(a => a.id === ui.editing.adel) || {};
+    const enUsd = d.moneda === "US$", cot = enUsd ? (old.dolares && old.cotizacion ? old.cotizacion : S.cfg.cotizacion) : null;
+    const monto = enUsd ? Math.round(valor * cot) : valor;
     const rec = {empleado: per.nombre, personaId: per.id, fecha: d.fecha, monto, estado: d.estado, origen: d.origen || CF, descontado: !!old.descontado, notas: d.notas.trim()};
-    const avA = rec.estado !== "Entregado" ? avisoReserva(rec.origen, monto, "$", ui.editing.adel) : "";
+    if (enUsd || old.dolares) { rec.dolares = enUsd ? valor : null; rec.cotizacion = cot; }
+    const avA = rec.estado !== "Entregado" ? avisoReserva(rec.origen, enUsd ? valor : monto, enUsd ? "US$" : "$", ui.editing.adel) : "";
     if (await save("adelantos", ui.editing.adel, rec)) { toast(avA ? "Guardado. Ojo: " + avA : ui.editing.adel ? "Adelanto actualizado" : "Adelanto agregado a " + per.nombre); ui.editing.adel = null; ui.adelPara = null; render(); }
   } else if (f.id === "fPagoBaja") {
     const per = S.personal.find(x => x.id === d.personaId); if (!per) return;
@@ -2496,6 +2502,7 @@ document.addEventListener("submit", async ev => {
 });
 const cobroCampo = t => { if (!t.dataset || !t.dataset.cb) return; const c = cobroEstado(); c[t.dataset.cb] = t.type === "checkbox" ? t.checked : t.value; if (["pMay", "pNin", "moneda"].includes(t.dataset.cb)) { try { localStorage.setItem("tn_cobro_precios", JSON.stringify({pMay: c.pMay, pNin: c.pNin, moneda: c.moneda})); } catch (_) {} } cobroRefresh(); };
 document.addEventListener("input", ev => cobroCampo(ev.target));
+document.addEventListener("input", ev => { const t = ev.target; if (t.id !== "ad_monto" && t.id !== "ad_mon") return; const e = S.adelantos.find(a => a.id === ui.editing.adel) || {}, el = $("#ad_eq"); if (el) el.textContent = adelEqTxt($("#ad_mon").value, $("#ad_monto").value, e.dolares ? e.cotizacion : null); });
 document.addEventListener("input", ev => { const t = ev.target; if (t.dataset && t.dataset.nov) ui.novDraft[t.dataset.nov] = t.value; });
 document.addEventListener("input", ev => { const t = ev.target; if (t.dataset && t.dataset.nota) { ui.notaDraft[t.dataset.nota] = t.value; const st = document.getElementById("ns_" + t.dataset.nota); if (st) st.textContent = "Sin guardar"; } });
 document.addEventListener("change", ev => { if (ev.target.id === "cb_moneda") cobroCampo(ev.target); });
