@@ -242,10 +242,10 @@ const personaOpts = (lista, selId) => { const o = p => `<option value="${esc(p.i
    Filtra por nombre o sector mientras se escribe (sin mayúsculas ni tildes). Grupos Activos y Bajas (plegadas, salvo al buscar).
    Modo id: guarda el id en un input oculto (con el id y name de siempre) y le dispara "change". Modo texto: el campo es texto libre y la lista solo sugiere. */
 const sinTilde = t => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-const personaPick = ({id, name, sel = "", label, vacio = "", texto = false, prov = false, attrs = "", wrap = "", cls = ""}) => {
+const personaPick = ({id, name, sel = "", label, vacio = "", texto = false, prov = false, attrs = "", wrap = "", cls = "", emp = "", empSel = ""}) => {
   const per = !texto && sel ? S.personal.find(p => p.id === sel) : null;
   return `<div class="fl pp${cls ? " " + cls : ""}" data-pp="${esc(id)}" ${vacio ? `data-vacio="${esc(vacio)}"` : ""} ${texto ? 'data-texto="1"' : ""} ${prov ? 'data-prov="1"' : ""} ${wrap}><span>${label}</span><div class="ppBox">
-    ${texto ? "" : `<input type="hidden" id="${esc(id)}" name="${esc(name)}" value="${esc(per ? per.id : "")}">`}
+    ${texto ? (emp ? `<input type="hidden" id="${esc(emp)}" name="empleadoId" value="${esc(empSel)}">` : "") : `<input type="hidden" id="${esc(id)}" name="${esc(name)}" value="${esc(per ? per.id : "")}">`}
     <input class="ppQ" ${texto ? `id="${esc(id)}" name="${esc(name)}"` : `id="${esc(id)}_q"`} type="text" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="${esc(label)}" placeholder="${texto ? "Escribí o buscá…" : vacio ? vacio + " · buscá por nombre o sector" : "Buscá por nombre o sector…"}" value="${esc(texto ? sel : per ? personaOptLbl(per) : "")}" ${attrs}>
     <span class="ppCnt"></span><div class="ppList" role="listbox" hidden></div></div></div>`;
 };
@@ -254,7 +254,7 @@ const ppMark = (t, terms) => { let h = esc(t); if (!terms.length) return h; cons
   let out = "", on = false; [...t].forEach((c, k) => { if (marks[k] !== on) { out += marks[k] ? "<mark>" : "</mark>"; on = marks[k]; } out += esc(c); }); return out + (on ? "</mark>" : ""); };
 function ppBuild(w) {
   const q = w.querySelector(".ppQ"), list = w.querySelector(".ppList"), cnt = w.querySelector(".ppCnt"), texto = !!w.dataset.texto;
-  const hid = texto ? null : w.querySelector("input[type=hidden]"), selId = hid?.value || "";
+  const hid = w.querySelector("input[type=hidden]"), selId = hid?.value || "";
   const terms = w.dataset.typed === "1" ? sinTilde(q.value).split(/\s+/).filter(Boolean) : [];
   const todos = sortBy(S.personal, "nombre"), sec = p => p.sector === "Sala" ? "Salón" : p.sector || "";
   const pasa = p => terms.every(t => sinTilde(p.nombre).includes(t) || sinTilde(sec(p)).includes(t) || sinTilde(p.sector).includes(t));
@@ -263,7 +263,7 @@ function ppBuild(w) {
   const provs = w.dataset.prov ? [...new Set([...S.pagos.map(p => p.proveedor), ...(S.proveedores || []).map(p => p.nombre)].filter(Boolean))].filter(n => !yaPer.has(sinTilde(n)) && terms.every(t => sinTilde(n).includes(t))).sort() : [];
   const abrirBajas = terms.length > 0 || w.dataset.bajas === "1";
   const opt = p => { const est = estadoPersona(p), e2 = est === "Activo" && p.baja === today() ? "Último día hoy" : est;
-    return `<div class="ppOpt${p.id === selId ? " sel" : ""}" role="option" data-v="${esc(p.id)}" data-n="${esc(p.nombre)}">${ppMark(p.nombre, terms)}<span class="ppMeta">${[sec(p) ? ppMark(sec(p), terms) : "", esc(e2)].filter(Boolean).map(x => " · " + x).join("")}</span></div>`; };
+    return `<div class="ppOpt${p.id === selId ? " sel" : ""}" role="option" data-per="1" data-v="${esc(p.id)}" data-n="${esc(p.nombre)}">${ppMark(p.nombre, terms)}<span class="ppMeta">${[sec(p) ? ppMark(sec(p), terms) : "", esc(e2)].filter(Boolean).map(x => " · " + x).join("")}</span></div>`; };
   let h = "";
   if (w.dataset.vacio && !terms.length) h += `<div class="ppOpt${selId ? "" : " sel"}" role="option" data-v="" data-n=""><span class="ppMeta">${esc(w.dataset.vacio)}</span></div>`;
   if (act.length) h += `<div class="ppGrp">Activos (${act.length})</div>` + act.map(opt).join("");
@@ -278,14 +278,16 @@ function ppCerrar(w) { const q = w.querySelector(".ppQ"), list = w.querySelector
     if (!q.value.trim() && hid.value) { hid.value = ""; hid.dispatchEvent(new Event("change", {bubbles: true})); }
     const per = S.personal.find(p => p.id === hid.value); q.value = per ? personaOptLbl(per) : ""; }
   w.dataset.typed = "0"; }
+const ppEmpSync = w => { const hid = w.dataset.texto && w.querySelector("input[type=hidden]"); if (!hid) return; const n = sinTilde(w.querySelector(".ppQ").value.trim()), per = n ? S.personal.filter(p => sinTilde(p.nombre) === n) : [];
+  if (per.length === 1) hid.value = per[0].id; else if (!per.some(p => p.id === hid.value)) hid.value = ""; };
 function ppElegir(w, o) { const q = w.querySelector(".ppQ");
-  if (w.dataset.texto) { q.value = o.dataset.n; w.dataset.typed = "0"; ppCerrar(w); q.dispatchEvent(new Event("change", {bubbles: true})); return; }
+  if (w.dataset.texto) { q.value = o.dataset.n; const hid = w.querySelector("input[type=hidden]"); if (hid) hid.value = o.dataset.per ? o.dataset.v : ""; w.dataset.typed = "0"; ppCerrar(w); q.dispatchEvent(new Event("change", {bubbles: true})); return; }
   const hid = w.querySelector("input[type=hidden]"), per = S.personal.find(p => p.id === o.dataset.v), cambio = hid.value !== (o.dataset.v || "");
   hid.value = o.dataset.v || ""; q.value = per ? personaOptLbl(per) : ""; w.dataset.typed = "0"; ppCerrar(w);
   if (cambio) hid.dispatchEvent(new Event("change", {bubbles: true})); }
 document.addEventListener("focusin", ev => { const q = ev.target; if (!q.classList?.contains("ppQ")) return; const w = q.closest(".pp"); w.dataset.typed = "0"; ppBuild(w); if (!w.dataset.texto) setTimeout(() => q.select(), 0); });
 document.addEventListener("focusout", ev => { const q = ev.target; if (!q.classList?.contains("ppQ")) return; const w = q.closest(".pp"); setTimeout(() => { if (!w.contains(document.activeElement)) ppCerrar(w); }, 150); });
-document.addEventListener("input", ev => { const q = ev.target; if (!q.classList?.contains("ppQ")) return; const w = q.closest(".pp"); w.dataset.typed = "1"; ppBuild(w); });
+document.addEventListener("input", ev => { const q = ev.target; if (!q.classList?.contains("ppQ")) return; const w = q.closest(".pp"); w.dataset.typed = "1"; ppEmpSync(w); ppBuild(w); });
 document.addEventListener("mousedown", ev => { if (ev.target.closest?.(".ppList")) ev.preventDefault(); });
 document.addEventListener("click", ev => { const w = ev.target.closest?.(".pp"); if (!w) return;
   if (ev.target.closest("[data-ppbajas]")) { w.dataset.bajas = w.dataset.bajas === "1" ? "0" : "1"; ppBuild(w); w.querySelector(".ppQ").focus(); return; }
@@ -848,8 +850,7 @@ function formMov(e) {
       <label class="fl wide">Motivo<input id="m_concepto" name="concepto" required value="${esc(e.concepto || "")}" placeholder="Aporte de los dueños, retiro de la caja del restorán, pago de jornal…"></label>
       <label class="fl">Categoría<select id="m_cat" name="categoria">${opts(catsAll(), e.categoria || "Aporte de socio")}<option value="__nuevo">+ Otra categoría…</option></select></label>
       <label class="fl" id="m_catNuevaL" hidden>Nombre de la categoría nueva<input id="m_catNueva" name="catNueva"></label>
-      ${personaPick({id: "m_persona", name: "persona", sel: e.persona || "", label: "Persona (quién entrega o recibe)", texto: true, prov: true})}
-      ${empSelHtml("m_emp", e.empleadoId, (e.tipo || "Ingreso") === "Egreso")}
+      ${personaPick({id: "m_persona", name: "persona", sel: e.persona || S.personal.find(p => p.id === e.empleadoId)?.nombre || "", label: "Persona (quién entrega o recibe)", texto: true, prov: true, emp: "m_emp", empSel: e.empleadoId || ""})}
       ${e.notas ? `<p class="muted small wide" style="margin:0">Notas: ${esc(e.notas)}</p>` : ""}
       ${notaVinc(e)}
       <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Registrar"}</button>${e.id ? `<button class="b" type="button" data-act="compMov" data-id="${e.id}">Comprobante (PDF)</button><button class="b" type="button" data-act="cancelMov">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delMov" data-id="${e.id}">Borrar</button>` : ""}<span class="muted small">${e.id && cta !== CF ? `Este movimiento se cargó como ${esc(cta)}, antes de la unión. Queda con ese origen y sigue sumado en la Plata de caja fuerte.` : "Acá va toda la plata de la caja fuerte: lo que entra (aportes de los dueños, retiros de la caja del restorán) y lo que sale. Los adelantos van en la pestaña Adelantos. Si escribís una persona o proveedor que no está en la lista, queda anotado para pasar a Drive."}</span></div>
@@ -2583,8 +2584,7 @@ document.addEventListener("change", async ev => {
   if (t.id === "pg_est") { document.querySelectorAll(".pgPag").forEach(x => x.hidden = t.value !== "Pagado" || (x.id === "pg_desdeNL" && $("#pg_desde").value !== "__nuevo")); resRefresh(); }
   else if (t.id === "pg_res") resRefresh();
   else if (t.id === "cf_tipo") $("#cf_estL").hidden = $("#cf_empL").hidden = t.value !== "Salida";
-  else if (t.id === "m_tipo") $("#m_estL").hidden = $("#m_empL").hidden = t.value !== "Egreso";
-  else if (t.id === "m_emp" && t.value && !$("#m_persona").value.trim()) $("#m_persona").value = S.personal.find(p => p.id === t.value)?.nombre || "";
+  else if (t.id === "m_tipo") $("#m_estL").hidden = t.value !== "Egreso";
   else if (t.id === "pg_desde") { $("#pg_desdeNL").hidden = t.value !== "__nuevo"; if (t.value === "__nuevo") $("#pg_desdeN").focus(); }
   else if (t.id === "ad_emp") { ui.adelPara = t.value || null; }
   else if (t.id === "m_cat") { $("#m_catNuevaL").hidden = t.value !== "__nuevo"; if (t.value === "__nuevo") $("#m_catNueva").focus(); }
