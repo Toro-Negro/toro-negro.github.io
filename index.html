@@ -1084,7 +1084,7 @@ function vAdelantos() {
       <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Agregar adelanto"}</button>${e.id ? `<button class="b" type="button" data-act="compAdel" data-id="${e.id}">Comprobante (PDF)</button>` : ""}${e.id ? `<button class="b" type="button" data-act="cancelAdel">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delAdel" data-id="${e.id}">Borrar</button>` : ""}<span class="muted small">Un adelanto entregado desde la Plata de caja fuerte se descuenta de ese saldo (por transferencia bancaria u otros no la toca), y se descuenta completo del sueldo siguiente.</span></div>
     </form>
   </div>
-  <div class="card"><h3>Pendientes de entregar</h3>${tbl(pend, a => `<div class="btns" style="justify-content:flex-end">${String(a.id).includes(",") ? "" : `<button class="b small" type="button" data-act="compAdel" data-id="${a.id}">Comprobante</button>`}<button class="b small" data-act="entregar" data-id="${a.id}" ${roOnly(3)}>Marcar entregado</button></div>`, "No hay adelantos pendientes de entregar.", "pend")}</div>
+  <div class="card"><div class="toolbar"><h3 style="margin:0">Pendientes de entregar</h3>${pend.length ? `<button class="b primary small" type="button" data-act="imprimirAdelPend" title="Un solo PDF con un comprobante por hoja, para imprimir y hacer firmar">Imprimir todos los que faltan firmar (${pend.length})</button>` : ""}</div>${tbl(pend, a => `<div class="btns" style="justify-content:flex-end">${String(a.id).includes(",") ? "" : `<button class="b small" type="button" data-act="compAdel" data-id="${a.id}">Comprobante</button>`}<button class="b small" data-act="entregar" data-id="${a.id}" ${roOnly(3)}>Marcar entregado</button></div>`, "No hay adelantos pendientes de entregar.", "pend")}</div>
   <div class="card"><div class="toolbar"><h3 style="margin:0">Entregados, a descontar</h3>${sinDesc.length ? `<button class="b primary small" data-act="descontarTodos" data-n="${sinDesc.length}" ${roOnly(3)}>Descontar a todos (${sinDesc.length} · ${pesos(sinDesc.reduce((s,a)=>s+(a.monto||0),0))})</button>` : ""}</div>
     ${sinDesc.length ? `<p class="muted small" style="margin:6px 0 10px">Cuando ya pasaste los sueldos con los adelantos al contador, tocá "Descontar a todos" y pasan todos a "Ya descontados".</p>` : ""}${tbl(sinDesc, a => `<button class="b small" data-act="descontar" data-id="${a.id}" ${roOnly(3)}>Ya descontado</button>`, "No hay adelantos por descontar.", "sin")}</div>
   ${desc.length ? `<div class="card"><h3>Ya descontados</h3>${tbl(desc.map(a => ({...a, notas: [a.notas, a.descontadoFecha ? "Descontado el " + fmtD(a.descontadoFecha) : ""].filter(Boolean).join(" · ")})), a => `<button class="b small" data-act="nodescontar" data-id="${a.id}" ${roOnly(3)}>Deshacer</button>`, "", "desc")}</div>` : ""}`;
@@ -1201,7 +1201,13 @@ function conceptoPdf(doc, txt, x, y, W) {
 async function comprobantePdf(c) {
   toast("Armando el comprobante…");
   try { await cargarScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"); } catch (err) { toast("No se pudo cargar el generador de PDF. Probá de nuevo."); return; }
-  const {jsPDF} = window.jspdf, doc = new jsPDF({unit: "mm", format: "a4"}), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  const doc = new window.jspdf.jsPDF({unit: "mm", format: "a4"});
+  dibujarComprobante(doc, c);
+  doc.save(c.archivo + ".pdf");
+}
+/* dibuja un comprobante (original + copia) en la hoja actual del doc; lo usan el comprobante suelto y el PDF con todos los adelantos */
+function dibujarComprobante(doc, c) {
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
   const logo = document.querySelector("img.logo")?.src, dol = c.moneda === "US$";
   const m0 = s => (dol ? "US$ " : "$ ") + nf0.format(Math.round(s)), alto = c.aclaracion ? 136 : 128;
   const uno = (y0, copia) => {
@@ -1252,7 +1258,6 @@ async function comprobantePdf(c) {
   };
   uno(8, "ORIGINAL"); doc.setLineDashPattern([1.5, 1.5], 0); doc.setDrawColor(190); doc.line(8, H / 2, W - 8, H / 2); doc.setLineDashPattern([], 0);
   uno(H / 2 + 6, "COPIA PARA LA EMPRESA");
-  doc.save(c.archivo + ".pdf");
 }
 const archNom = s => norm(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 const nroComp = (pre, id) => pre + "-" + String(id || "").replace(/[^a-z0-9]/gi, "").slice(-5).toUpperCase();
@@ -1329,7 +1334,7 @@ function comprobanteMov(id) {
 }
 /* adelanto en dólares: se pasa a pesos con la cotización guardada (la del adelanto si ya estaba cargado en dólares) */
 const adelEqTxt = (mon, v, cot) => { if (mon !== "US$") return ""; const c = cot || S.cfg.cotizacion, n = numIn(v); return n ? `= ${pesos(n * c)} a $${nf0.format(c)}. Queda en pesos en la ficha y sale en dólares de la caja fuerte.` : `Se pasa a pesos a $${nf0.format(c)}.`; };
-function comprobanteAdel(id) {
+function comprobanteAdel(id, doc) {
   const a = S.adelantos.find(x => x.id === id); if (!a) return;
   const nom = nombreAdel(a), per = S.personal.find(p => p.id === a.personaId) || perDeNombre(a.empleado);
   const ci = per && priv("documentos") ? (per.documento || "").trim() : "";
@@ -1368,13 +1373,24 @@ function comprobanteAdel(id) {
     if (!a.descontado && ant.length) { doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(90); doc.text(`(anteriores ${pesos(tAnt)} + este adelanto ${pesos(a.monto)})`, x, y + 3.8); doc.setTextColor(0); y += 3.8; }
     if (viejos.length) { doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.text(`Además queda sin descontar de meses anteriores: ${pesos(tViejos)} (${viejos.length} ${viejos.length === 1 ? "adelanto" : "adelantos"}).`, x, y + 4.5); }
   };
-  comprobantePdf({
+  return (doc ? c => dibujarComprobante(doc, c) : comprobantePdf)({
     titulo: "Comprobante de adelanto de sueldo", nro: nroComp("AD", a.id), monto: a.dolares || a.monto || 0, moneda: a.dolares ? "US$" : "$", fecha: fA,
     porque: "", concepto: a.dolares ? `Adelanto de sueldo en dólares, equivalente a ${pesos(a.monto)} con la cotización de $${nf0.format(a.cotizacion || S.cfg.cotizacion)}, que se descuenta completo de mi próximo sueldo` : "Adelanto de sueldo, que se descuenta completo de mi próximo sueldo",
     detalle: [], cuerpo, aclaracion: true, firmaIzq: "Firma del empleado que recibe el adelanto",
     recibe: nom + (per?.cargo ? " · " + per.cargo : "") + (per?.sector ? " · " + (per.sector === "Sala" ? "Salón" : per.sector) : ""), conCI: true, ci,
     archivo: `comprobante_adelanto_${fA}_${archNom(nom)}`
   });
+}
+/* un solo PDF con los comprobantes de todos los adelantos pendientes de entregar, uno por hoja, para imprimir y hacer firmar */
+async function imprimirAdelPend() {
+  const pend = S.adelantos.filter(a => a.estado !== "Entregado")
+    .sort((a, b) => norm(nombreAdel(a)).localeCompare(norm(nombreAdel(b))) || (a.fecha || "").localeCompare(b.fecha || ""));
+  if (!pend.length) { toast("No hay adelantos pendientes de firmar"); return; }
+  toast(`Armando el PDF con ${pend.length} ${pend.length === 1 ? "comprobante" : "comprobantes"}…`);
+  try { await cargarScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"); } catch (err) { toast("No se pudo cargar el generador de PDF. Probá de nuevo."); return; }
+  const doc = new window.jspdf.jsPDF({unit: "mm", format: "a4"});
+  pend.forEach((a, i) => { if (i) doc.addPage(); comprobanteAdel(a.id, doc); });
+  doc.save(`adelantos_a_firmar_${today()}.pdf`);
 }
 /* monto que se precarga en "Reservar o entregar": lo que falta cubrir de la semana, o el total si ya está cubierta */
 function propSugerido(sem, moneda) {
@@ -2328,6 +2344,7 @@ document.addEventListener("click", async ev => {
     case "pdfCobro": { ev.stopPropagation?.(); const x = (S.cobros || []).find(r => r.id === id); if (x) cobroPdf(cobroDeRegistro(x)); break; }
     case "delCobro": ev.stopPropagation?.(); conf(async () => { await remove("cobros", id); if (ui.cobro?.id === id) ui.cobro = {...ui.cobro, id: null}; render(); }); break;
     case "compAdel": comprobanteAdel(id); break;
+    case "imprimirAdelPend": imprimirAdelPend(); break;
     case "compCF": comprobanteCF(id); break;
     case "compMov": comprobanteMov(id); break;
     case "goProp": tab = "propinas"; ui.semana = id; ui.editing = {}; ui.resFicha = null; render(); $("#propPago")?.scrollIntoView({block: "start"}); break;
