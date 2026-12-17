@@ -180,14 +180,14 @@ let toastT;
 const toast = msg => { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2200); };
 
 /* ---------- estado ---------- */
-const COLS = ["personal","personalPrivado","movimientos","adelantos","cajaFuerte","arqueos","propinas","semanasPropina","propinasEfectivo","pagos","pendientesDrive","temas","temasNovedades","cobros","liquidaciones","proveedores","comprobantesProveedor"];
+const COLS = ["personal","personalPrivado","movimientos","adelantos","cajaFuerte","arqueos","propinas","semanasPropina","propinasEfectivo","pagos","pendientesDrive","temas","temasNovedades","cobros","liquidaciones","proveedores","comprobantesProveedor","diasLibres"];
 const S = {cfg: {cotizacion: 41, diasAcreditacion: 15}, ready: {}, canWrite: true};
 COLS.forEach(c => S[c] = []);
 let db = null, dl = true;
 let tab = "resumen";
-const ui = {editing: {}, ccSel: {}, ccModo: {}, ccMonto: {}, ccAprox: {}, pgFecha: {}, pgRef: {}, pgArch: {}, sistemaFil: "faltan", ccForm: null, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resGrupos: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, pagarBaja: null, despagarBaja: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true, mpAbierto: null, mpPer: "todo", mpDesde: "", mpHasta: "", ult7: new Set()};
+const ui = {editing: {}, ccSel: {}, ccModo: {}, ccMonto: {}, ccAprox: {}, pgFecha: {}, pgRef: {}, pgArch: {}, sistemaFil: "faltan", ccForm: null, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resGrupos: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, libPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, pagarBaja: null, despagarBaja: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true, mpAbierto: null, mpPer: "todo", mpDesde: "", mpHasta: "", ult7: new Set()};
 
-const TABS = [["resumen","Resumen"],["cfuerte","Plata de caja fuerte"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["proveedores","Proveedores"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
+const TABS = [["resumen","Resumen"],["cfuerte","Plata de caja fuerte"],["adelantos","Adelantos"],["libres","Horas extra y días libres"],["propinas","Propinas"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["proveedores","Proveedores"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
 
 /* ---------- cálculos ---------- */
 const enPesos = (monto, moneda, cot) => moneda === "US$" ? (monto || 0) * (cot || S.cfg.cotizacion) : (monto || 0);
@@ -682,7 +682,7 @@ addEventListener("resize", flechasTabs);
 function render() {
   renderTabs();
   if (tab === "caja" || tab === "fuerte") tab = "cfuerte";
-  const views = {resumen: vResumen, cfuerte: vCF, adelantos: vAdelantos, propinas: vPropinas, personal: vPersonal, bajas: vBajas, pagos: vPagos, proveedores: vProveedores, cobros: vCobros, temas: vTemas, ajustes: vAjustes, usuarios: vUsuarios};
+  const views = {resumen: vResumen, cfuerte: vCF, adelantos: vAdelantos, libres: vLibres, propinas: vPropinas, personal: vPersonal, bajas: vBajas, pagos: vPagos, proveedores: vProveedores, cobros: vCobros, temas: vTemas, ajustes: vAjustes, usuarios: vUsuarios};
   if (!S.perfil) return;
   const active = document.activeElement; const keepId = active && active.id;
   $("#main").innerHTML = views[tab]();
@@ -713,7 +713,7 @@ const empleadosOpts = (sel, soloActivos = true) => sortBy(S.personal, "nombre").
 const opts = (list, sel) => list.map(o => `<option ${o === sel ? "selected" : ""}>${esc(o)}</option>`).join("");
 const CATS = ["Aporte de socio","Retiro de caja del restorán","Venta","Jornal","Sueldo","Propina","Proveedor","Compra","Ajuste","Otro"];
 const NIV = {no: 0, ver: 1, cargar: 2, editar: 3};
-const SECS = [["resumen","Resumen"],["caja","Plata de caja fuerte"],["fuerte","Plata de caja fuerte (permiso viejo de Retiros de caja)"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal y Bajas"],["pagos","Pagos y vencimientos"],["cobros","Cobros"],["temas","Temas internos"]];
+const SECS = [["resumen","Resumen"],["caja","Plata de caja fuerte"],["fuerte","Plata de caja fuerte (permiso viejo de Retiros de caja)"],["adelantos","Adelantos"],["libres","Horas extra y días libres"],["propinas","Propinas"],["personal","Personal y Bajas"],["pagos","Pagos y vencimientos"],["cobros","Cobros"],["temas","Temas internos"]];
 const PRIV = [["sueldos","Sueldos (y liquidaciones en Bajas)"],["documentos","Documento, teléfono y nacimiento"],["cuentas","Cuenta bancaria"],["contacto","Email, domicilio y contacto de emergencia"]];
 function nivelDe(perfil, sec) {
   if (!perfil) return 0;
@@ -1089,6 +1089,65 @@ function vAdelantos() {
   <div class="card"><div class="toolbar"><h3 style="margin:0">Entregados, a descontar</h3>${sinDesc.length ? `<button class="b primary small" data-act="descontarTodos" data-n="${sinDesc.length}" ${roOnly(3)}>Descontar a todos (${sinDesc.length} · ${pesos(sinDesc.reduce((s,a)=>s+(a.monto||0),0))})</button>` : ""}</div>
     ${sinDesc.length ? `<p class="muted small" style="margin:6px 0 10px">Cuando ya pasaste los sueldos con los adelantos al contador, tocá "Descontar a todos" y pasan todos a "Ya descontados".</p>` : ""}${tbl(sinDesc, a => `<button class="b small" data-act="descontar" data-id="${a.id}" ${roOnly(3)}>Ya descontado</button>`, "No hay adelantos por descontar.", "sin")}</div>
   ${desc.length ? `<div class="card"><h3>Ya descontados</h3>${tbl(desc.map(a => ({...a, notas: [a.notas, a.descontadoFecha ? "Descontado el " + fmtD(a.descontadoFecha) : ""].filter(Boolean).join(" · ")})), a => `<button class="b small" data-act="nodescontar" data-id="${a.id}" ${roOnly(3)}>Deshacer</button>`, "", "desc")}</div>` : ""}`;
+}
+
+/* ---------- Horas extra y días libres (17/12/2026) ----------
+   Horas o días que se le dan a alguien en vez de pagarlos, para que se los tome después.
+   Una fila por entrega. Si se toma una parte, se parte: lo tomado va a una fila nueva "Tomado" (deId = la entrega) y el resto sigue pendiente. */
+const libNum = c => String(Math.round((c || 0) * 100) / 100).replace(".", ",");
+const libCant = (t, c) => t === "Días" ? libNum(c) + (c == 1 ? " día" : " días") : libNum(c) + " h";
+const libTot = l => { const h = l.filter(x => x.tipo !== "Días").reduce((s, x) => s + (x.cantidad || 0), 0), d = l.filter(x => x.tipo === "Días").reduce((s, x) => s + (x.cantidad || 0), 0);
+  return [h ? libCant("Horas", h) : "", d ? libCant("Días", d) : ""].filter(Boolean).join(" · ") || "Nada"; };
+const libKey = x => x.personaId || "n:" + (x.empleado || "");
+const libDe = per => per ? S.diasLibres.filter(x => x.personaId ? x.personaId === per.id : x.empleado === per.nombre) : [];
+const libNombre = x => S.personal.find(p => p.id === x.personaId)?.nombre || x.empleado || "";
+const libPend = () => S.diasLibres.filter(x => x.estado !== "Tomado");
+const libTom = () => S.diasLibres.filter(x => x.estado === "Tomado");
+/* fila de una entrega pendiente, con Marcar tomado / Editar y el formulario de tomar debajo */
+function libFilaPend(x, sub, puede) {
+  const tomando = ui.editing.libTomar === x.id;
+  return `<tr${sub ? ' class="subPago" style="border-left:3px solid var(--line, #ccc)"' : ""}><td style="white-space:nowrap">${fmtD(x.fecha)}</td><td><strong>${esc(libCant(x.tipo, x.cantidad))}</strong>${x.diasTrabajados ? `<div class="muted small">De: ${esc(x.diasTrabajados)}</div>` : ""}${x.paraCuando ? `<div class="small">Para cuándo: ${esc(x.paraCuando)}</div>` : ""}
+    ${puede >= 3 ? `<div class="btns" style="margin-top:6px"><button class="b small" type="button" data-act="libTomar" data-id="${x.id}">Marcar tomado</button><button class="b small" type="button" data-act="editLib" data-id="${x.id}">Editar</button></div>` : ""}</td></tr>` +
+    (tomando ? `<tr class="subPago"><td colspan="2"><form class="f" id="fLibTomar" data-id="${x.id}" style="margin:4px 0">
+      <label class="fl">¿Cuándo se lo tomó?<input id="lt_fecha" name="fecha" type="date" required value="${today()}"></label>
+      <label class="fl">¿Cuánto se tomó? (${x.tipo === "Días" ? "días" : "horas"}, de ${esc(libNum(x.cantidad))})<input id="lt_cant" name="cantidad" inputmode="decimal" required value="${esc(libNum(x.cantidad))}"></label>
+      <div class="btns wide"><button class="b primary" type="submit">Marcar tomado</button><button class="b" type="button" data-act="libTomarNo">Cancelar</button><span class="muted small">Si se toma menos de lo que tiene, lo que sobra sigue pendiente.</span></div></form></td></tr>` : "");
+}
+function libTomadosTbl(list, conNombre, puede, ult7) {
+  if (!list.length) return `<div class="empty">Todavía no se tomó nada.</div>`;
+  return `<div class="tbl-wrap"${ult7 ? ` data-ult7="${ult7}"` : ""}><table><thead><tr><th>Se lo tomó</th><th>${conNombre ? "Persona y cantidad" : "Cantidad"}</th></tr></thead><tbody>${sortBy(list, "fechaTomado", -1).map(x => `<tr><td style="white-space:nowrap">${fmtD(x.fechaTomado)}</td><td>${conNombre ? `<strong>${esc(libNombre(x))}</strong> · ` : ""}${esc(libCant(x.tipo, x.cantidad))}<div class="muted small">Dado el ${fmtD(x.fecha)}${x.diasTrabajados ? " · de: " + esc(x.diasTrabajados) : ""}</div>${x.paraCuando ? `<div class="muted small">${esc(x.paraCuando)}</div>` : ""}${puede >= 3 ? `<div class="btns" style="margin-top:6px"><button class="b small" type="button" data-act="libDeshacer" data-id="${x.id}">Volver a pendiente</button></div>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function vLibres() {
+  const puede = niv("libres"), e = S.diasLibres.find(x => x.id === ui.editing.lib) || {};
+  const pend = libPend(), g = {}; sortBy(pend, "fecha").forEach(x => (g[libKey(x)] ||= []).push(x));
+  const grupos = Object.values(g).sort((a, b) => libNombre(a[0]).localeCompare(libNombre(b[0])));
+  const filas = grupos.map(l => `<tr class="grupoPago"><td colspan="2"><div style="display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center"><span><strong>${esc(libNombre(l[0]))}</strong> <span class="muted small">· ${l.length} ${l.length === 1 ? "entrega" : "entregas"}</span></span><span style="margin-left:auto">Le queda: <strong>${esc(libTot(l))}</strong></span>${l[0].personaId && niv("personal") >= 1 ? `<button class="b small" type="button" data-act="fichaAdel" data-id="${esc(l[0].personaId)}">Ficha →</button>` : ""}</div></td></tr>` + l.map(x => libFilaPend(x, true, puede)).join("")).join("");
+  return `
+  <div class="grid">
+    <div class="card tile"><div class="label">Pendientes de tomar</div><div class="num">${esc(libTot(pend))}</div><div class="note">${grupos.length ? grupos.length + (grupos.length === 1 ? " persona" : " personas") : "Nadie debe días"}</div></div>
+    <div class="card tile"><div class="label">Ya tomados</div><div class="num">${esc(libTot(libTom()))}</div><div class="note">${libTom().length} ${libTom().length === 1 ? "registro" : "registros"}</div></div>
+  </div>
+  ${puede >= 2 ? `${plegCard("lib", e.id ? "Editar horas o días" : "Anotar horas extra o días libres", !!e.id || !!ui.libPara)}
+    <form class="f" id="fLib">
+      ${personaPick({id: "lib_emp", name: "personaId", label: "Persona", sel: (e.id ? (e.personaId || S.personal.find(p => p.nombre === e.empleado)?.id) : ui.libPara) || ""})}
+      <label class="fl">¿Qué le das?<select id="lib_tipo" name="tipo">${opts(["Horas", "Días"], e.tipo || "Horas")}</select></label>
+      <label class="fl">Cantidad<input id="lib_cant" name="cantidad" inputmode="decimal" required value="${esc(e.cantidad != null ? libNum(e.cantidad) : "")}"></label>
+      <label class="fl">Fecha en que se las diste<input id="lib_fecha" name="fecha" type="date" required value="${esc(e.fecha || today())}"></label>
+      <label class="fl wide">¿De qué días fueron?<input id="lib_dias" name="diasTrabajados" placeholder="Ej.: semana del 08/12 al 14/12" value="${esc(e.diasTrabajados || "")}"></label>
+      <label class="fl wide">Comentario / para cuándo se los toma<input id="lib_para" name="paraCuando" placeholder="Ej.: se los toma juntos en marzo" value="${esc(e.paraCuando || "")}"></label>
+      <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Anotar"}</button>${e.id ? `<button class="b" type="button" data-act="cancelLib">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delLib" data-id="${e.id}">Borrar</button>` : ""}<span class="muted small">Horas y días se suman por separado. Cuando se los tome, tocá "Marcar tomado" en la lista de abajo.</span></div>
+    </form>
+  </div>` : ""}
+  <div class="card"><h3>Pendientes de tomar</h3>${filas ? `<div class="tbl-wrap"><table><thead><tr><th>Dado el</th><th>Detalle</th></tr></thead><tbody>${filas}</tbody></table></div>` : `<div class="empty">Nadie tiene horas ni días pendientes.</div>`}</div>
+  <div class="card"><h3>Ya tomados</h3>${libTomadosTbl(libTom(), true, puede, "lib-tom")}</div>`;
+}
+/* bloque de la ficha del empleado */
+function libFichaHtml(p) {
+  const l = libDe(p), pend = sortBy(l.filter(x => x.estado !== "Tomado"), "fecha"), tom = l.filter(x => x.estado === "Tomado"), puede = niv("libres");
+  return `<div class="wide" style="margin-top:14px"><h3 style="margin:0 0 8px">Horas extra y días libres</h3>
+    ${pend.length ? `<div class="tbl-wrap"><table><thead><tr><th>Dado el</th><th>Pendiente: ${esc(libTot(pend))}</th></tr></thead><tbody>${pend.map(x => libFilaPend(x, false, 0)).join("")}</tbody></table></div>` : `<div class="muted small">No tiene horas ni días pendientes.</div>`}
+    ${tom.length ? `<div class="muted small" style="margin:8px 0 4px">Ya tomados: ${esc(libTot(tom))}</div>${libTomadosTbl(tom, false, 0, "")}` : ""}
+    <div class="btns" style="margin-top:6px">${puede >= 2 && estadoPersona(p) !== "Baja" ? `<button class="b small" type="button" data-act="anotarLib" data-id="${p.id}">+ Anotar horas/días</button>` : ""}<button class="b small" type="button" data-act="irLib">Ver en la pestaña →</button></div></div>`;
 }
 
 const propKey = (f, t) => f + "|" + t;
@@ -1654,6 +1713,7 @@ function vPersonal() {
     </div>
     ${p.id ? `<div class="wide" style="margin-top:14px"><h3 style="margin:0 0 8px">Adelantos</h3>${adelDesgloseHtml(adelDe(p))}
         <div class="btns" style="margin-top:6px;align-items:center">${niv("adelantos") >= 2 && estadoPersona(p) !== "Baja" ? `<button class="b small" type="button" data-act="darAdel" data-id="${p.id}">+ Dar adelanto</button>` : ""}<span class="small muted">A descontar: <strong>${pesos(adelPendDesc(p.nombre))}</strong>${priv("sueldos") && p.sueldoLiquido && !ui.ocultarSueldos ? ` · líquido menos adelantos: <strong>${pesos(p.sueldoLiquido - adelPendDesc(p.nombre))}</strong>` : ""}</span></div></div>` : ""}
+    ${p.id && niv("libres") ? libFichaHtml(p) : ""}
     ${p.id && niv("cfuerte") ? `<div class="wide" style="margin-top:14px"><h3 style="margin:0 0 8px">Retiros asociados (jornales por afuera)</h3>${retirosEmpHtml(p)}</div>` : ""}
     ${bajaForm(p)}</div>`; };
   const bp = puedeBps() ? bpsPend() : [];
@@ -2410,6 +2470,19 @@ document.addEventListener("click", async ev => {
     case "verAdelPer": { const desdeOtra = tab !== "adelantos"; ui.adelPer = id && !(ui.adelPer === id && !desdeOtra) ? id : null; tab = "adelantos"; render(); if (ui.adelPer) { const c = $("#adelPerCard"); if (c) window.scrollTo(0, c.getBoundingClientRect().top + window.scrollY - 110); } break; }
     case "adelCajaFil": ui.adelCajaFil = id; render(); break;
     case "cancelAdel": ui.editing.adel = null; render(); break;
+    case "editLib": ui.editing = {lib: id}; render(); window.scrollTo(0, 0); break;
+    case "cancelLib": ui.editing.lib = null; ui.libPara = null; render(); break;
+    case "delLib": conf(async () => { await remove("diasLibres", id); ui.editing.lib = null; }); break;
+    case "anotarLib": tab = "libres"; ui.editing = {}; ui.libPara = id; ui.abiertos.add("lib"); render(); window.scrollTo(0, 0); $("#lib_cant")?.focus(); break;
+    case "irLib": tab = "libres"; ui.editing = {}; render(); window.scrollTo(0, 0); break;
+    case "libTomar": ui.editing.libTomar = ui.editing.libTomar === id ? null : id; render(); $("#lt_fecha")?.focus(); break;
+    case "libTomarNo": ui.editing.libTomar = null; render(); break;
+    case "libDeshacer": {
+      const x = S.diasLibres.find(z => z.id === id); if (!x) break;
+      const orig = x.deId && S.diasLibres.find(z => z.id === x.deId && z.estado !== "Tomado");
+      if (orig) { if (await patch("diasLibres", orig.id, {cantidad: (orig.cantidad || 0) + (x.cantidad || 0)})) { await remove("diasLibres", x.id); toast("Volvió a pendiente (se sumó a la entrega del " + fmtD(orig.fecha) + ")"); } }
+      else if (await patch("diasLibres", id, {estado: "Pendiente", fechaTomado: null})) toast("Volvió a pendiente");
+      break; }
     case "delAdel": conf(async () => { await remove("adelantos", id); ui.editing.adel = null; }); break;
     case "entregar": { let ok = true; for (const x of id.split(",")) ok = (await patch("adelantos", x, {estado: "Entregado", fecha: today()})) && ok; if (ok) toast(id.includes(",") ? "Marcados como entregados hoy" : "Marcado como entregado hoy"); break; }
     case "descontar": { let ok = true; for (const x of id.split(",")) ok = (await patch("adelantos", x, {descontado: true, descontadoFecha: today()})) && ok; if (ok) toast(id.includes(",") ? "Marcados como descontados" : "Marcado como descontado"); break; }
@@ -2620,6 +2693,25 @@ document.addEventListener("submit", async ev => {
     if (enUsd || old.dolares) { rec.dolares = enUsd ? valor : null; rec.cotizacion = cot; }
     const avA = rec.estado !== "Entregado" ? avisoReserva(rec.origen, enUsd ? valor : monto, enUsd ? "US$" : "$", ui.editing.adel) : "";
     if (await save("adelantos", ui.editing.adel, rec)) { toast(avA ? "Guardado. Ojo: " + avA : ui.editing.adel ? "Adelanto actualizado" : "Adelanto agregado a " + per.nombre); ui.editing.adel = null; ui.adelPara = null; render(); }
+  } else if (f.id === "fLib") {
+    const cant = numIn(d.cantidad); const per = S.personal.find(p => p.id === d.personaId);
+    if (!per || !cant || cant <= 0) { toast("Elegí la persona y la cantidad"); return; }
+    const old = S.diasLibres.find(x => x.id === ui.editing.lib) || {};
+    const rec = {empleado: per.nombre, personaId: per.id, tipo: d.tipo === "Días" ? "Días" : "Horas", cantidad: cant, fecha: d.fecha || today(), diasTrabajados: d.diasTrabajados.trim() || null, paraCuando: d.paraCuando.trim() || null, estado: old.estado || "Pendiente", fechaTomado: old.fechaTomado || null, deId: old.deId || null};
+    if (await save("diasLibres", ui.editing.lib || uid(), rec)) { toast(old.id ? "Cambios guardados" : "Anotado: " + libCant(rec.tipo, cant) + " para " + per.nombre); ui.editing.lib = null; ui.libPara = null; render(); }
+  } else if (f.id === "fLibTomar") {
+    const x = S.diasLibres.find(z => z.id === f.dataset.id); if (!x) return;
+    const cant = numIn(d.cantidad);
+    if (!cant || cant <= 0) { toast("Poné cuánto se tomó"); return; }
+    if (cant > (x.cantidad || 0) + 1e-9) { toast("No puede tomarse más de lo que tiene (" + libCant(x.tipo, x.cantidad) + ")"); return; }
+    const fecha = d.fecha || today();
+    if (cant >= (x.cantidad || 0) - 1e-9) { if (await patch("diasLibres", x.id, {estado: "Tomado", fechaTomado: fecha})) toast("Marcado como tomado"); }
+    else {
+      const resto = Math.round(((x.cantidad || 0) - cant) * 100) / 100;
+      const {id: _i, actualizado: _a, ...base} = x;
+      if (await save("diasLibres", uid(), {...base, cantidad: cant, estado: "Tomado", fechaTomado: fecha, deId: x.id}) && await patch("diasLibres", x.id, {cantidad: resto})) toast("Tomó " + libCant(x.tipo, cant) + ". Le queda " + libCant(x.tipo, resto) + " pendiente");
+    }
+    ui.editing.libTomar = null; render();
   } else if (f.id === "fPagoBaja") {
     const per = S.personal.find(x => x.id === d.personaId); if (!per) return;
     if (!d.origen) { toast("Elegí de dónde sale la plata"); return; }
@@ -2702,6 +2794,7 @@ document.addEventListener("change", async ev => {
   else if (t.id === "m_tipo") $("#m_estL").hidden = t.value !== "Egreso";
   else if (t.id === "pg_desde") { $("#pg_desdeNL").hidden = t.value !== "__nuevo"; if (t.value === "__nuevo") $("#pg_desdeN").focus(); }
   else if (t.id === "ad_emp") { ui.adelPara = t.value || null; }
+  else if (t.id === "lib_emp") { ui.libPara = t.value || null; }
   else if (t.id === "m_cat") { $("#m_catNuevaL").hidden = t.value !== "__nuevo"; if (t.value === "__nuevo") $("#m_catNueva").focus(); }
   else if (t.id === "movSemana") { ui.movSemana = t.value; render(); }
   else if (t.id === "cfOrigen") { ui.cfOrigen = t.value; render(); }
@@ -2932,7 +3025,7 @@ async function arrancar() {
       if (col === "personal" || col === "personalPrivado") mergePriv();
       if (first) { first = false; done(); }
       render();
-    }, err => { if (first) { first = false; done(); } if (col !== "comprobantesProveedor") $("#syncNote").textContent = "Error de conexión"; });
+    }, err => { if (first) { first = false; done(); } if (col !== "comprobantesProveedor" && col !== "diasLibres") $("#syncNote").textContent = "Error de conexión"; });
   });
   let firstCfg = true;
   db.doc("config/general").onSnapshot(s => { if (s.exists) S.cfg = {cotizacion: 41, diasAcreditacion: 15, ...s.data()}; if (firstCfg) { firstCfg = false; done(); } render(); }, () => { if (firstCfg) { firstCfg = false; done(); } });
