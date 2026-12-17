@@ -185,7 +185,7 @@ const S = {cfg: {cotizacion: 41, diasAcreditacion: 15}, ready: {}, canWrite: tru
 COLS.forEach(c => S[c] = []);
 let db = null, dl = true;
 let tab = "resumen";
-const ui = {editing: {}, ccSel: {}, ccModo: {}, ccMonto: {}, ccForm: null, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resGrupos: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, pagarBaja: null, despagarBaja: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true, mpAbierto: null, mpPer: "todo", mpDesde: "", mpHasta: "", ult7: new Set()};
+const ui = {editing: {}, ccSel: {}, ccModo: {}, ccMonto: {}, ccAprox: {}, pgFecha: {}, pgRef: {}, pgArch: {}, sistemaFil: "faltan", ccForm: null, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resGrupos: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, pagarBaja: null, despagarBaja: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true, mpAbierto: null, mpPer: "todo", mpDesde: "", mpHasta: "", ult7: new Set()};
 
 const TABS = [["resumen","Resumen"],["cfuerte","Plata de caja fuerte"],["adelantos","Adelantos"],["propinas","Propinas"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["proveedores","Proveedores"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
 
@@ -1880,6 +1880,9 @@ function filaPago(p) {
     ["Estado", p.estado === "Pagado" ? `<span class="pill good">Pagado</span>${p.fechaPago ? " el " + fmtD(p.fechaPago) : ""}${p.pagadoDesde ? " · " + esc(desdeLbl(p.pagadoDesde)) : ""}` : "Pendiente"],
     ["Estado de cuenta", p.tipo === "Personal" ? "" : ecPill(p.proveedor)],
     ["Cuenta", provCtaHtml(p.proveedor)],
+    ["Referencia", p.estado === "Pagado" ? esc(p.referencia || "") : ""],
+    ["Comprobante", p.estado === "Pagado" ? compArchHtml(p) : ""],
+    ["En el sistema", p.estado === "Pagado" && p.tipo !== "Personal" ? sistemaChk(p) : ""],
     ["Formas de pago", esc(fs.map(f => `${f.hecha ? "Hecha" : "Pendiente"}: ${f.tipo || ""}${f.desde ? " (" + desdeLbl(f.desde) + ")" : ""} ${money(f.monto, p.moneda)}${f.fecha ? " · " + fmtD(f.fecha) : ""}`).join("\n"))]
   ].filter(([, v]) => v);
   const notasP = notasDe(p), hayN = notasP.trim(), hayT = (p.notasTema || "").trim() && ui.notaEdit !== p.id;
@@ -1899,7 +1902,7 @@ function filaPago(p) {
     <div class="pgAcc">${pagoAcciones(p)}${ed ? "" : `<button class="b small" type="button" data-act="notaEditar" data-id="${p.id}" ${roOnly(3)}>${p.notasTema ? "Editar notas" : "Escribir notas"}</button>`}</div></div></td></tr>`
     + (ed ? `<tr class="pgDet"><td colspan="4"><div class="notaEdit"><label class="fl wide" style="margin:0"><strong>Notas del tema</strong><textarea id="nt_${p.id}" data-nota="${p.id}" rows="${Math.min(8, Math.max(3, notaVal(p).split("\n").length + 1))}" placeholder="Lo que vas sabiendo de este pago…">${esc(notaVal(p))}</textarea></label>
       <div class="btns" style="margin-top:8px;align-items:center"><button class="b small primary" type="button" data-act="notaGuardar" data-id="${p.id}">Guardar nota</button><button class="b small" type="button" data-act="notaCancelar" data-id="${p.id}">Cancelar</button><span class="muted small" id="ns_${p.id}">${ui.notaDraft[p.id] != null ? "Sin guardar" : ""}</span></div></div></td></tr>` : "")
-    + (ui.pagando === p.id && p.estado !== "Pagado" && !formasDe(p).length && esCC(p) ? ccPagarHtml(p) : "");
+    + (ui.pagando === p.id && p.estado !== "Pagado" && !formasDe(p).length ? `<tr class="pgDet"><td colspan="4"><div class="notaEdit ccPagar">${esCC(p) ? ccPagarHtml(p) : ""}${pgDatosHtml(p)}</div></td></tr>` : "");
 }
 const pagosLista = () => S.pagos.filter(p => ui.pagosEstado === "todos" || (ui.pagosEstado === "pagado" ? p.estado === "Pagado" : p.estado !== "Pagado"))
   .sort((a, b) => (a.vencimiento || "9999") < (b.vencimiento || "9999") ? -1 : (a.vencimiento || "9999") > (b.vencimiento || "9999") ? 1 : (b.monto || 0) - (a.monto || 0));
@@ -1931,6 +1934,7 @@ function vPagos() {
     <div class="card tile"><div class="label">Pendiente en dólares</div><div class="num">${usd(tU)}</div><div class="note">= ${pesos(tU * S.cfg.cotizacion)} a $${nf0.format(S.cfg.cotizacion)}</div></div>
     <div class="card tile"><div class="label">Vencidos</div><div class="num ${venc.length ? "neg" : ""}">${venc.length}</div><div class="note">${pend.filter(p => p.monto == null).length} sin monto definido</div></div>
   </div>
+  ${sistemaCard()}
   ${plegCard("pago", e.id ? (e.estado === "Pagado" ? "Detalle del pago" : "Editar pago") : "Nuevo pago o vencimiento", !!e.id)}
     ${e.estado === "Pagado" && !formasDe(e).length ? `<p class="muted small" style="margin:0 0 10px">Pagado el ${fmtD(e.fechaPago)} · ${esc(e.pagadoDesde ? desdeLbl(e.pagadoDesde) : "sin dato de dónde salió")}. Si cambiás el monto, la fecha o de dónde salió la plata, la app corrige el descuento solo.</p>` : ""}
     <form class="f" id="fPago">
@@ -1949,6 +1953,8 @@ function vPagos() {
       <label class="fl pgSimple pgRes" id="pg_resParaL" hidden>Para qué<input id="pg_resPara" name="reservaPara" placeholder="Opcional"></label>
       <label class="fl pgPag" ${e.estado === "Pagado" && !fd.length ? "" : "hidden"}>Fecha de pago<input id="pg_fpag" name="fechaPago" type="date" value="${esc(e.fechaPago || today())}"></label>
       <label class="fl pgPag" ${e.estado === "Pagado" && !fd.length ? "" : "hidden"}>¿De dónde salió la plata?<select id="pg_desde" name="pagadoDesde">${desdes(e.pagadoDesde).map(x => `<option value="${esc(x)}" ${(e.pagadoDesde || CF) === x ? "selected" : ""}>${esc(desdeLbl(x))}</option>`).join("")}<option value="__nuevo">+ Agregar otra forma de pago…</option></select></label>
+      <label class="fl pgPag" ${e.estado === "Pagado" && !fd.length ? "" : "hidden"}>Referencia <span class="muted small">(opcional)</span><input id="pg_ref" name="referencia" value="${esc(e.referencia || "")}" placeholder="Nº de transferencia"></label>
+      ${e.id && e.estado === "Pagado" ? `<div class="fl wide small">Comprobante del pago: ${compArchHtml(e) || subirCompBtn(e) || '<span class="muted">Sin comprobante</span>'}</div>` : ""}
       <label class="fl pgPag" id="pg_desdeNL" hidden>Nombre de la nueva forma de pago<input id="pg_desdeN" name="desdeNuevo" placeholder="Ej.: Pagó Fernando"></label>
       <div class="wide"><h3 style="margin:8px 0 4px">Formas de pago</h3>
         <p class="muted small" style="margin:0 0 8px">Para pagar en partes, por ejemplo una entrega y dos cheques. Poné en Monto el total de la deuda y acá cada parte con su fecha de pago (cuándo se transfiere o se entrega el cheque), y tildá Hecha cuando se pague. El vencimiento pasa a ser el de la próxima parte pendiente, y el pago queda pagado recién cuando están todas hechas y suman el total. Mientras tanto sigue en Pendientes por el saldo. El efectivo del fondo o de los retiros queda reservado hasta que lo tildás como hecho, y ahí se descuenta solo.</p>
@@ -2043,23 +2049,37 @@ function ccPlanTxt(p) {
 /* panel abajo de la línea al tocar Marcar pagado */
 function ccPagarHtml(p) {
   const items = ccDeLinea(p.id), modo = ui.ccModo[p.id] || "facturas", sel = ui.ccSel[p.id];
-  return `<tr class="pgDet"><td colspan="4"><div class="notaEdit ccPagar">
-    <div class="btns" style="margin:0 0 8px;align-items:center"><strong class="small">¿Qué se paga?</strong>
+  return `<div class="btns" style="margin:0 0 8px;align-items:center"><strong class="small">¿Qué se paga?</strong>
       <label class="small" style="display:flex;flex-direction:row;align-items:center;gap:6px;margin:0"><input type="radio" name="ccModo_${p.id}" data-ccmodo="${p.id}" value="facturas" ${modo === "facturas" ? "checked" : ""}> Tildar facturas</label>
       <label class="small" style="display:flex;flex-direction:row;align-items:center;gap:6px;margin:0"><input type="radio" name="ccModo_${p.id}" data-ccmodo="${p.id}" value="cuenta" ${modo === "cuenta" ? "checked" : ""}> Pago a cuenta</label></div>
     ${modo === "cuenta"
       ? `<label class="fl" style="max-width:260px;margin:0">Monto que se paga (${esc(p.moneda || "$")})<input inputmode="decimal" data-ccmonto="${p.id}" value="${esc(ui.ccMonto[p.id] || "")}" placeholder="Ej.: 20000"></label>
          <div class="small muted" style="margin-top:6px">${items.map(c => esc(ccRenglon(c))).join("<br>")}</div>`
-      : `<div class="small">${items.map(c => `<label style="display:flex;flex-direction:row;align-items:center;gap:8px;margin:4px 0"><input type="checkbox" data-ccsel="${p.id}" value="${esc(c.id)}" ${!sel || sel.has(c.id) ? "checked" : ""}> ${esc(ccRenglon(c))}</label>`).join("")}</div>`}
-    <div class="small" id="ccTot_${p.id}" style="margin-top:8px">${ccPlanTxt(p)}</div>
-    <div class="muted small" style="margin-top:4px">Después elegí arriba de dónde sale la plata.</div>
-  </div></td></tr>`;
+      : `<div class="btns" style="margin:0 0 6px;align-items:flex-end">
+           <label class="fl" style="max-width:220px;margin:0">Monto aproximado (${esc(p.moneda || "$")}) <span class="muted small">(opcional)</span><input inputmode="decimal" data-ccaprox="${p.id}" value="${esc(ui.ccAprox[p.id] || "")}" placeholder="Ej.: 100000"></label>
+           <button class="b small" type="button" data-act="ccSugerir" data-id="${p.id}">Sugerir facturas</button>
+           <button class="b small" type="button" data-act="ccTodas" data-id="${p.id}">Todas</button>
+           <button class="b small" type="button" data-act="ccMitad" data-id="${p.id}">La mitad más vieja</button>
+           <button class="b small" type="button" data-act="ccNinguna" data-id="${p.id}">Ninguna</button></div>
+         ${ui.ccSug?.[p.id] ? `<div class="small" style="margin:0 0 6px">${ui.ccSug[p.id]}</div>` : ""}
+         <div class="small">${items.map(c => `<label style="display:flex;flex-direction:row;align-items:center;gap:8px;margin:4px 0"><input type="checkbox" data-ccsel="${p.id}" value="${esc(c.id)}" ${!sel || sel.has(c.id) ? "checked" : ""}> ${esc(ccRenglon(c))}</label>`).join("")}</div>`}
+    <div class="small" id="ccTot_${p.id}" style="margin-top:8px">${ccPlanTxt(p)}</div>`;
 }
-async function ccPagarParcial(pg, plan, desde) {
-  const nid = uid(), hoy = today(), fs = plan.chosen.filter(c => c.tipo === "Factura"), fe = fs.map(c => c.fecha).filter(Boolean).sort();
+/* sugerencia por monto aproximado: notas de crédito y entregas a cuenta siempre, y facturas de la más vieja a la más nueva sin pasarse */
+function ccSugerir(p, x) {
+  const items = ccDeLinea(p.id), cred = items.filter(c => c.tipo !== "Factura"), facts = items.filter(c => c.tipo === "Factura");
+  let cum = ccSuma(cred); const elegidas = [];
+  for (const f of facts) { if (cum + Number(f.monto) <= x + 0.005) { elegidas.push(f); cum += Number(f.monto); } else break; }
+  const sig = facts[elegidas.length], mon = p.moneda || "$";
+  ui.ccSel[p.id] = new Set([...cred, ...elegidas].map(c => c.id));
+  ui.ccSug = ui.ccSug || {};
+  ui.ccSug[p.id] = `Para ${money(x, mon)}: ${elegidas.length ? `${elegidas.length === 1 ? "1 factura" : elegidas.length + " facturas"} por <strong>${money(Math.round(cum * 100) / 100, mon)}</strong>` : "no alcanza para la factura más vieja"}${sig ? `. Con una más (${esc(ccNum(sig))}) serían ${money(Math.round((cum + Number(sig.monto)) * 100) / 100, mon)}` : ""}.`;
+}
+async function ccPagarParcial(pg, plan, desde, fecha, ref) {
+  const nid = uid(), hoy = fecha || today(), fs = plan.chosen.filter(c => c.tipo === "Factura"), fe = fs.map(c => c.fecha).filter(Boolean).sort();
   const con = plan.modo === "cuenta" ? "Pago a cuenta" + (fs.length ? ` (cancela ${fs.length === 1 ? "1 factura" : fs.length + " facturas"})` : "")
     : `${fs.length === 1 ? "1 factura" : fs.length + " facturas"}${fe.length ? (fe[0] === fe[fe.length - 1] ? " del " + fmtD(fe[0]).slice(0, 5) : ` del ${fmtD(fe[0]).slice(0, 5)} al ${fmtD(fe[fe.length - 1]).slice(0, 5)}`) : ""}${plan.chosen.length > fs.length ? ", menos créditos" : ""}`;
-  const rec = {proveedor: pg.proveedor, tipo: pg.tipo || "Proveedor", concepto: con, monto: plan.monto, moneda: pg.moneda || "$", vencimiento: fs.map(c => c.vence || c.fecha).filter(Boolean).sort()[0] || pg.vencimiento || hoy, estado: "Pagado", fechaPago: hoy, pagadoDesde: desde, notas: "", notasTema: "", formas: [], automatico: true};
+  const rec = {proveedor: pg.proveedor, tipo: pg.tipo || "Proveedor", concepto: con, monto: plan.monto, moneda: pg.moneda || "$", vencimiento: fs.map(c => c.vence || c.fecha).filter(Boolean).sort()[0] || pg.vencimiento || hoy, estado: "Pagado", fechaPago: hoy, pagadoDesde: desde, referencia: ref || null, notas: "", notasTema: "", formas: [], automatico: true};
   if (!(await save("pagos", nid, rec))) return false;
   if (!(await registrarSalida({...rec, id: nid}, desde, hoy))) return false;
   if (plan.sobrante > 0.005 && !(await save("comprobantesProveedor", null, {proveedor: pg.proveedor, tipo: "Entrega a cuenta", numero: "Entrega a cuenta del " + fmtD(hoy), fecha: hoy, monto: plan.sobrante, moneda: pg.moneda || "$", pagoId: pg.id, aplicaA: nid, cargadoPor: S.perfil?.nombre || null}))) return false;
@@ -2067,7 +2087,74 @@ async function ccPagarParcial(pg, plan, desde) {
   db.reload?.("pagos"); delete ui.ccSel[pg.id]; delete ui.ccModo[pg.id]; delete ui.ccMonto[pg.id];
   ui.pagando = null; ui.compListo = nid;
   toast((FUENTES.includes(desde) ? "Pagado y descontado de " + desde : "Marcado como pagado (" + desdeLbl(desde) + ")") + ". El resto sigue pendiente");
-  render(); return true;
+  render(); return nid;
+}
+/* ---------- registro de pagos: fecha, referencia, comprobante (foto o PDF) y casilla "Cargado en el sistema" ----------
+   Comprobantes en Storage privado (bucket comprobantes-pagos). La casilla la tilda quien ve Pagos con la función marcar_cargado_sistema. */
+const REG_DESDE = "2026-12-17", COMP_BUCKET = "comprobantes-pagos", COMP_ACCEPT = "image/*,application/pdf";
+function pgDatosHtml(p) {
+  const id = p.id, a = ui.pgArch[id];
+  return `<div style="${esCC(p) ? "margin-top:10px;padding-top:8px;border-top:1px dashed var(--line, #ccc)" : ""}"><strong class="small">Datos del pago</strong>
+    <div class="btns" style="margin:6px 0 0;align-items:flex-end">
+      <label class="fl" style="margin:0;max-width:170px">Fecha del pago<input type="date" data-pgfecha="${id}" max="${today()}" value="${esc(ui.pgFecha[id] || today())}"></label>
+      <label class="fl" style="margin:0;max-width:240px">Referencia <span class="muted small">(opcional)</span><input data-pgref="${id}" value="${esc(ui.pgRef[id] || "")}" placeholder="Nº de transferencia"></label>
+      <label class="fl" style="margin:0;max-width:300px">Comprobante <span class="muted small">(foto o PDF, opcional)</span><input type="file" accept="${COMP_ACCEPT}" data-pgarch="${id}"></label></div>
+    ${a ? `<div class="small" style="margin-top:4px">Comprobante elegido: <strong>${esc(a.name)}</strong></div>` : `<div class="muted small" style="margin-top:4px">Sin comprobante el pago queda con el aviso "sin comprobante" y lo podés subir después.</div>`}
+    <div class="muted small" style="margin-top:4px">Después elegí arriba de dónde sale la plata.</div></div>`;
+}
+const pideComp = p => p.estado === "Pagado" && p.tipo !== "Personal" && (p.fechaPago || "") >= REG_DESDE;
+const subirCompBtn = p => niv("pagos") >= 2 ? `<button class="b small" type="button" data-act="subirComp" data-id="${esc(p.id)}">${p.comprobanteArchivo ? "Cambiar" : "Subir comprobante"}</button><input type="file" hidden accept="${COMP_ACCEPT}" data-subircomp="${esc(p.id)}">` : "";
+function compArchHtml(p) {
+  if (p.comprobanteArchivo) return `<span class="btns" style="display:inline-flex;margin:0"><button class="b small" type="button" data-act="verCompArch" data-id="${esc(p.id)}">Ver comprobante</button>${subirCompBtn(p)}</span>`;
+  return pideComp(p) ? `<span class="pill warn">Sin comprobante</span> ${subirCompBtn(p)}` : "";
+}
+const horaCorta = t => { const d = new Date(t); return isNaN(d) ? "" : String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+const sistemaChk = (p, corto) => `<label data-act="nada" style="display:inline-flex;flex-direction:row;align-items:center;gap:6px;margin:0;cursor:pointer;white-space:nowrap"><input type="checkbox" data-sistema="${esc(p.id)}" ${p.cargadoSistema ? "checked" : ""} ${niv("pagos") >= 1 ? "" : "disabled"}> ${corto ? "Cargado" : "Cargado en el sistema"}</label>${p.cargadoSistema && p.cargadoSistemaPor ? `<${corto ? "div" : "span"} class="muted small">${corto ? "" : " · "}${esc(p.cargadoSistemaPor)}${p.cargadoSistemaEn && p.cargadoSistemaPor !== "Antes del registro" ? " " + horaCorta(p.cargadoSistemaEn) : ""}</${corto ? "div" : "span"}>` : ""}`;
+async function achicarImagen(file) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 900e3) return file;
+  try {
+    const bmp = await createImageBitmap(file), k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    const b = await new Promise(r => c.toBlob(r, "image/jpeg", 0.82));
+    return b ? new File([b], "comprobante.jpg", {type: "image/jpeg"}) : file;
+  } catch (e) { return file; }
+}
+async function subirComprobante(pagoId, file) {
+  if (!file) return true;
+  if (file.size > 10e6) { toast("El comprobante pasa de 10 MB: sacale una foto más chica"); return false; }
+  toast("Subiendo comprobante…");
+  const f = await achicarImagen(file), ext = f.type === "application/pdf" ? "pdf" : f.type === "image/png" ? "png" : f.type === "image/webp" ? "webp" : f.type === "image/heic" ? "heic" : "jpg";
+  const path = `${pagoId}/${Date.now()}.${ext}`;
+  const {error} = await sb.storage.from(COMP_BUCKET).upload(path, f, {contentType: f.type || undefined});
+  if (error) { toast("No se pudo subir el comprobante. El pago quedó hecho: subilo de nuevo desde su línea"); return false; }
+  const ok = await patch("pagos", pagoId, {comprobanteArchivo: path});
+  if (ok) toast("Comprobante guardado");
+  return ok;
+}
+async function verComprobante(pagoId) {
+  const p = S.pagos.find(x => x.id === pagoId); if (!p?.comprobanteArchivo) return;
+  const w = window.open("", "_blank");
+  const {data, error} = await sb.storage.from(COMP_BUCKET).createSignedUrl(p.comprobanteArchivo, 600);
+  if (error || !data?.signedUrl) { w?.close(); toast("No se pudo abrir el comprobante"); return; }
+  if (w) w.location.href = data.signedUrl; else location.href = data.signedUrl;
+}
+async function marcarSistema(id, valor) {
+  const {error} = await sb.rpc("marcar_cargado_sistema", {pid: id, valor});
+  if (error) { toast("No se pudo marcar, probá de nuevo"); render(); return; }
+  db.reload?.("pagos"); toast(valor ? "Marcado como cargado en el sistema" : "Vuelve a faltar cargar");
+}
+/* tarjeta en Pagos: pagos hechos a proveedores para que Tamara los cargue en el sistema */
+function sistemaCard() {
+  const todos = S.pagos.filter(p => p.estado === "Pagado" && p.tipo !== "Personal"), faltan = todos.filter(p => !p.cargadoSistema), fil = ui.sistemaFil;
+  const list = [...(fil === "todos" ? todos : faltan)].sort((a, b) => (b.fechaPago || "") < (a.fechaPago || "") ? -1 : (b.fechaPago || "") > (a.fechaPago || "") ? 1 : (a.proveedor || "").localeCompare(b.proveedor || ""));
+  const cubre = p => { const r = ccRenglones(p); return r ? `<div class="muted small provCta">${esc(r)}</div>` : ""; };
+  return `<div class="card"><div class="toolbar"><h3 style="margin:0">Pagos a proveedores para cargar en el sistema ${faltan.length ? `<span class="pill warn">Faltan ${faltan.length}</span>` : `<span class="pill good">Todo cargado</span>`}</h3>
+    <div class="btns" style="margin:0"><button class="b small ${fil !== "todos" ? "primary" : ""}" type="button" data-act="sistemaFil" data-id="faltan">Faltan cargar</button><button class="b small ${fil === "todos" ? "primary" : ""}" type="button" data-act="sistemaFil" data-id="todos">Todos</button></div></div>
+    ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"${fil === "todos" ? ' data-ult7="sistema-todos"' : ""}><table><thead><tr><th>En el sistema</th><th>Pago</th><th class="n">Monto</th></tr></thead><tbody>${list.map(p => `<tr>
+      <td>${sistemaChk(p, true)}</td>
+      <td><strong>${esc(p.proveedor || "")}</strong><div class="small">Pagado el ${p.fechaPago ? fmtD(p.fechaPago) : "?"} · ${esc(p.pagadoDesde ? desdeLbl(p.pagadoDesde) : "")}${p.referencia ? ` · Ref. ${esc(p.referencia)}` : ""}</div><div class="small">${esc(p.concepto || "")}</div>${cubre(p)}${compArchHtml(p) ? `<div style="margin-top:6px">${compArchHtml(p)}</div>` : ""}</td>
+      <td class="n" style="white-space:nowrap">${money(p.monto, p.moneda)}</td></tr>`).join("")}</tbody></table></div>`
+    : `<div class="empty">${fil === "todos" ? "Todavía no hay pagos hechos." : "No falta cargar ningún pago."}</div>`}</div>`;
 }
 /* ficha del proveedor: bloque Cuenta corriente */
 function ccFichaHtml(v) {
@@ -2429,7 +2516,15 @@ document.addEventListener("click", async ev => {
       fs.push({tipo: "Cheque", monto: falta > 0 ? falta : null, fecha: null, hecha: false}); $("#fpRows").innerHTML = fpRowsHtml(fs, $("#pg_mon").value); fpRefresh(); break; }
     case "fpDel": { const fs = leerFormas(); fs.splice(Number(el.dataset.i), 1); $("#fpRows").innerHTML = fpRowsHtml(fs, $("#pg_mon").value); fpRefresh(); break; }
     case "delPago": if (esCC(S.pagos.find(p => p.id === id))) { toast("Esta línea tiene facturas cargadas: borralas desde la ficha del proveedor"); break; } if (salidasDePago(id).length) { ui.borrarVinc = "pago:" + id; render(); break; } conf(async () => { await quitarSalidas(id); await remove("pagos", id); ui.editing.pago = null; }); break;
-    case "pagar": ui.pagando = id; delete ui.ccSel[id]; delete ui.ccModo[id]; delete ui.ccMonto[id]; render(); break;
+    case "pagar": ui.pagando = id; [ui.ccSel, ui.ccModo, ui.ccMonto, ui.ccAprox, ui.ccSug || {}, ui.pgFecha, ui.pgRef, ui.pgArch].forEach(o => delete o[id]); render(); break;
+    case "ccSugerir": { const pg = S.pagos.find(x => x.id === id), x = numIn(ui.ccAprox[id]); if (!pg) break; if (!(x > 0)) { toast("Poné el monto aproximado"); $(`[data-ccaprox="${id}"]`)?.focus(); break; } ccSugerir(pg, x); render(); break; }
+    case "ccTodas": ui.ccSel[id] = new Set(ccDeLinea(id).map(c => c.id)); if (ui.ccSug) delete ui.ccSug[id]; render(); break;
+    case "ccNinguna": ui.ccSel[id] = new Set(); if (ui.ccSug) delete ui.ccSug[id]; render(); break;
+    case "ccMitad": { const it = ccDeLinea(id), fa = it.filter(c => c.tipo === "Factura"); ui.ccSel[id] = new Set([...it.filter(c => c.tipo !== "Factura"), ...fa.slice(0, Math.ceil(fa.length / 2))].map(c => c.id)); if (ui.ccSug) delete ui.ccSug[id]; render(); break; }
+    case "verCompArch": verComprobante(id); break;
+    case "sistemaFil": ui.sistemaFil = id; render(); break;
+    case "nada": break;
+    case "subirComp": el.nextElementSibling?.click(); break;
     case "ccNuevo": ui.ccForm = {tipo: id}; render(); $("#cc_num")?.focus(); break;
     case "ccEditar": if (niv("pagos") < 3) break; ui.ccForm = {id}; render(); $("#cc_num")?.focus(); break;
     case "ccCancelar": ui.ccForm = null; render(); break;
@@ -2437,10 +2532,12 @@ document.addEventListener("click", async ev => {
     case "pagarCancel": ui.pagando = null; render(); break;
     case "pagarDesde": {
       const pg = S.pagos.find(x => x.id === id); if (!pg || pg.monto == null) break;
-      const desde = el.dataset.desde;
-      if (esCC(pg)) { const plan = ccPlan(pg, true); if (!plan) break; if (!plan.total) { await ccPagarParcial(pg, plan, desde); break; } }
-      const ok = await registrarSalida(pg, desde, today());
-      if (ok && await patch("pagos", id, {estado: "Pagado", fechaPago: today(), pagadoDesde: desde})) { ui.pagando = null; ui.compListo = id; toast(FUENTES.includes(desde) ? "Pagado y descontado de " + desde : "Marcado como pagado (" + desdeLbl(desde) + ")"); render(); await crearSiguiente(pg); }
+      const desde = el.dataset.desde, fecha = ui.pgFecha[id] || today(), ref = (ui.pgRef[id] || "").trim() || null, arch = ui.pgArch[id] || null;
+      if (fecha > today()) { toast("La fecha del pago no puede ser más adelante que hoy"); break; }
+      const limpiar = () => [ui.pgFecha, ui.pgRef, ui.pgArch, ui.ccAprox, ui.ccSug || {}].forEach(o => delete o[id]);
+      if (esCC(pg)) { const plan = ccPlan(pg, true); if (!plan) break; if (!plan.total) { const nid = await ccPagarParcial(pg, plan, desde, fecha, ref); limpiar(); if (nid && arch) await subirComprobante(nid, arch); break; } }
+      const ok = await registrarSalida(pg, desde, fecha);
+      if (ok && await patch("pagos", id, {estado: "Pagado", fechaPago: fecha, pagadoDesde: desde, referencia: ref})) { ui.pagando = null; ui.compListo = id; limpiar(); toast(FUENTES.includes(desde) ? "Pagado y descontado de " + desde : "Marcado como pagado (" + desdeLbl(desde) + ")"); render(); if (arch) await subirComprobante(id, arch); await crearSiguiente(pg); }
       break; }
     case "driveOk": if (await patch("pendientesDrive", id, {resuelto: true, resueltoFecha: today()})) toast("Marcado como cargado. Se puede deshacer abajo"); break;
     case "driveUndo": if (await patch("pendientesDrive", id, {resuelto: false})) toast("Volvió a pendientes"); break;
@@ -2563,6 +2660,7 @@ document.addEventListener("submit", async ev => {
     const pagado = d.estado === "Pagado";
     if (pagado && d.pagadoDesde === "__nuevo") { d.pagadoDesde = (d.desdeNuevo || "").trim(); if (!d.pagadoDesde) { toast("Escribí el nombre de la forma de pago"); return; } }
     const rec = {proveedor: d.proveedor.trim(), tipo: d.tipo, concepto: d.concepto.trim(), monto: numIn(d.monto), moneda: d.moneda, vencimiento: d.vencimiento || null, estado: d.estado, notas: d.notas.trim(), notasTema: (d.notasTema || "").trim(), fechaPago: pagado ? (d.fechaPago || today()) : null, pagadoDesde: pagado ? d.pagadoDesde : null, formas, repetir: d.repetir || null};
+    if (pagado && d.referencia != null) rec.referencia = d.referencia.trim() || null;
     if (formas.length) { const px = proxForma(rec); if (px?.fecha) rec.vencimiento = px.fecha; }
     if (pagado && rec.monto == null) { toast("Poné el monto para marcarlo pagado"); return; }
     const old = S.pagos.find(x => x.id === ui.editing.pago);
@@ -2640,6 +2738,12 @@ document.addEventListener("change", async ev => {
   }
 });
 document.addEventListener("input", ev => { if (ev.target.id === "perQ") { ui.personalQ = ev.target.value; render(); } });
+document.addEventListener("input", ev => { const t = ev.target; if (t.dataset?.pgfecha) ui.pgFecha[t.dataset.pgfecha] = t.value; else if (t.dataset?.pgref) ui.pgRef[t.dataset.pgref] = t.value; else if (t.dataset?.ccaprox) ui.ccAprox[t.dataset.ccaprox] = t.value; });
+document.addEventListener("change", async ev => { const t = ev.target;
+  if (t.dataset?.pgarch) { ui.pgArch[t.dataset.pgarch] = t.files?.[0] || null; render(); }
+  else if (t.dataset?.subircomp) { const f = t.files?.[0]; if (f) await subirComprobante(t.dataset.subircomp, f); }
+  else if (t.dataset?.sistema) await marcarSistema(t.dataset.sistema, t.checked); });
+document.addEventListener("keydown", ev => { const t = ev.target; if (ev.key === "Enter" && t.dataset?.ccaprox) { ev.preventDefault(); ui.ccAprox[t.dataset.ccaprox] = t.value; const pg = S.pagos.find(x => x.id === t.dataset.ccaprox), x = numIn(t.value); if (pg && x > 0) { ccSugerir(pg, x); render(); } } });
 document.addEventListener("input", ev => { const t = ev.target; if (t.dataset?.ccmonto) { ui.ccMonto[t.dataset.ccmonto] = t.value; const p = S.pagos.find(x => x.id === t.dataset.ccmonto), o = document.getElementById("ccTot_" + t.dataset.ccmonto); if (p && o) o.innerHTML = ccPlanTxt(p); } });
 document.addEventListener("change", ev => { const t = ev.target;
   if (t.dataset?.ccmodo) { ui.ccModo[t.dataset.ccmodo] = t.value; render(); }
