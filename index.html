@@ -711,6 +711,34 @@ function aplicarUlt7(root) {
 }
 const empleadosOpts = (sel, soloActivos = true) => sortBy(S.personal, "nombre").filter(p => !soloActivos || estadoPersona(p) !== "Baja" || p.nombre === sel).map(p => `<option ${p.nombre === sel ? "selected" : ""}>${esc(p.nombre)}</option>`).join("");
 const opts = (list, sel) => list.map(o => `<option ${o === sel ? "selected" : ""}>${esc(o)}</option>`).join("");
+/* bancos: lista única (la misma que Itaú Link Empresa en Pago de sueldos). El valor viejo escrito a mano no se toca:
+   el combo muestra el banco más parecido, pero si no lo cambiás se guarda tal como estaba. */
+const BANCOS = [
+  ["Banco Itaú", ["itau"]],
+  ["Banco de la República Oriental del Uruguay", ["brou", "republica"]],
+  ["Banco Hipotecario del Uruguay", ["bhu", "hipotecario"]],
+  ["Banco Bandes Uruguay S.A.", ["bandes"]],
+  ["Scotiabank Uruguay S.A.", ["scotia"]],
+  ["Banco Santander S.A.", ["santander"]],
+  ["Banco Bilbao Vizcaya Argentaria Uruguay S.A.", ["bbva", "bilbao"]],
+  ["BTG Pactual", ["btg"]],
+  ["Citibank N.A. Sucursal Uruguay", ["citi"]],
+  ["Banco de la Nación Argentina", ["nacionargentina", "bna"]],
+  ["FUCAC Verde Cooperativa de Ahorro y Crédito", ["fucac"]],
+  ["Banque Heritage (Uruguay) S.A.", ["heritage"]],
+  ["Fucerep", ["fucerep"]],
+  ["Asoc. Nac. Afil.", ["asocnacafil", "asociacionnacional"]],
+  ["DINERO ELECTRONICO ANDA SA", ["dineroelectronicoanda", "andadinero"]],
+  ["Mi Dinero", ["midinero"]],
+  ["OCA DINERO ELECTRONICO SA.", ["oca"]],
+  ["Prex IEDE", ["prex"]],
+  ["MercadoPago", ["mercadopago"]]];
+const normBco = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const bancoParecido = v => { const n = normBco(v); if (!n) return "";
+  const ex = BANCOS.find(([b]) => normBco(b) === n); if (ex) return ex[0];
+  const hit = BANCOS.find(([, al]) => al.some(a => n.includes(a))); return hit ? hit[0] : ""; };
+const bancoSelect = (attrs, val) => { const v = String(val || "").trim(), m = bancoParecido(v);
+  return `<select ${attrs}><option value="">Elegí el banco…</option>${v && !m ? `<option value="${esc(v)}" selected>${esc(v)} (como estaba cargado)</option>` : ""}${BANCOS.map(([b]) => b === m ? `<option value="${esc(v)}" selected>${esc(b)}</option>` : `<option value="${esc(b)}">${esc(b)}</option>`).join("")}</select>${v && m && v !== m ? `<span class="muted small">Cargado antes como: ${esc(v)}</span>` : ""}`; };
 const CATS = ["Aporte de socio","Retiro de caja del restorán","Venta","Jornal","Sueldo","Propina","Proveedor","Compra","Ajuste","Otro"];
 const NIV = {no: 0, ver: 1, cargar: 2, editar: 3};
 const SECS = [["resumen","Resumen"],["caja","Plata de caja fuerte"],["fuerte","Plata de caja fuerte (permiso viejo de Retiros de caja)"],["adelantos","Adelantos"],["libres","Horas extra y días libres"],["propinas","Propinas"],["personal","Personal y Bajas"],["pagos","Pagos y vencimientos"],["cobros","Cobros"],["temas","Temas internos"]];
@@ -1587,7 +1615,7 @@ function fichaBaja(p) {
     </div>
     <form class="f" id="fLiq" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
       <div class="wide"><h3 style="margin:0">Liquidación</h3></div>
-      ${priv("cuentas") ? `<label class="fl">Banco<input name="banco" value="${esc(p.banco || "")}" placeholder="Ej.: BROU, Itaú" ${ed && niv("personal") >= 3 ? "" : "readonly"}></label>
+      ${priv("cuentas") ? `<label class="fl">Banco${bancoSelect(`name="banco" ${ed && niv("personal") >= 3 ? "" : "disabled"}`, p.banco)}</label>
       <label class="fl">Número de cuenta<input name="cuenta" value="${esc(p.cuenta || "")}" ${ed && niv("personal") >= 3 ? "" : "readonly"}></label>` : ""}
       <label class="fl">Estado<select name="estado" id="lq_est">${["Pendiente", "Pagada"].map(x => `<option ${x === (l.estado || "Pendiente") ? "selected" : ""}>${x}</option>`).join("")}</select></label>
       <label class="fl">Fecha de pago<input name="fechaPago" type="date" value="${esc(l.fechaPago || "")}"></label>
@@ -1676,7 +1704,7 @@ function vPersonal() {
       <label class="fl wide">Domicilio<input id="pe_dom" name="domicilio" value="${esc(p.domicilio || "")}"></label>
       <label class="fl">Contacto de emergencia<input id="pe_emn" name="emergenciaNombre" value="${esc(p.emergenciaNombre || "")}" placeholder="Nombre y vínculo"></label>
       <label class="fl">Teléfono de emergencia<input id="pe_emt" name="emergenciaTel" value="${esc(p.emergenciaTel || "")}"></label>` : ""}
-      ${priv("cuentas") ? `<label class="fl">Banco<input id="pe_bco" name="banco" value="${esc(p.banco || "")}" placeholder="Ej.: BROU, Itaú"></label>
+      ${priv("cuentas") ? `<label class="fl">Banco${bancoSelect(`id="pe_bco" name="banco"`, p.banco)}</label>
       <label class="fl">Número de cuenta<input id="pe_cta" name="cuenta" value="${esc(p.cuenta || "")}"></label>` : ""}
       <label class="fl">Carné de salud vence<input id="pe_csal" name="carneSalud" type="date" value="${esc(p.carneSalud || "")}"></label>
       <label class="fl">Carné de manipulador vence<input id="pe_cman" name="carneManipulador" type="date" value="${esc(p.carneManipulador || "")}"></label>
@@ -2275,7 +2303,7 @@ function vProveedores() {
       <label class="fl">Contacto<input id="pv_con" name="contacto" value="${esc(v.contacto || "")}" placeholder="Nombre de quien atiende"></label>
       <label class="fl">Teléfono<input id="pv_tel" name="telefono" value="${esc(v.telefono || "")}"></label>
       <label class="fl">Email<input id="pv_mail" name="email" type="email" value="${esc(v.email || "")}"></label>
-      <label class="fl">Banco<input id="pv_bco" name="banco" value="${esc(v.banco || "")}" placeholder="Ej.: BROU, Itaú, Prex"></label>
+      <label class="fl">Banco${bancoSelect(`id="pv_bco" name="banco"`, v.banco)}</label>
       <label class="fl wide">Cuenta para transferir <span class="muted small">(número, tipo y moneda; si tiene en pesos y en dólares, una por renglón)</span><textarea id="pv_cta" name="cuenta" rows="${Math.max(2, (v.cuenta || "").split("\n").length + 1)}">${esc(v.cuenta || "")}</textarea></label>
       <label class="fl">Titular de la cuenta<input id="pv_tit" name="titular" value="${esc(v.titular || "")}"></label>
       <label class="fl">Estado de cuenta al <span class="muted small">(fecha del último estado de cuenta)</span><input id="pv_ec" name="estadoCuenta" type="date" value="${esc(v.estadoCuenta || "")}"></label>
