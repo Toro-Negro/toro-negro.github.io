@@ -779,9 +779,16 @@ const pruebaDecPill = p => p.prueba90 ? `<span class="pill ${p.prueba90 === "Que
 const pruebaBtns = (p, deshacer) => niv("personal") < 3 ? "" : p.prueba90
   ? (deshacer ? ` <button class="b small" type="button" data-act="pruebaUndo" data-id="${p.id}">Deshacer</button>` : "")
   : `<button class="b small primary" type="button" data-act="pruebaSi" data-id="${p.id}">Queda</button> <button class="b small" type="button" data-act="pruebaNo" data-id="${p.id}">No queda</button>`;
-const pruebaFichaTxt = p => { const pr = prueba(p); if (!pr) return ""; if (!pr.empezo) return `<span class="muted small">Empieza el ${fmtD(p.alta)} · cumple 90 el ${fmtD(pr.dia90)}</span>`;
-  const base = pr.falta > 0 ? `Lleva ${pr.lleva} ${pr.lleva === 1 ? "día" : "días"} · cumple 90 el ${fmtD(pr.dia90)} (${faltaTxt(pr.falta)})` : `Cumplió 90 el ${fmtD(pr.dia90)} · lleva ${pr.lleva} días`;
-  return `${base}<div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${pruebaDecPill(p)} <span style="white-space:nowrap">${pruebaBtns(p, true)}</span></div>`; };
+/* recuadro "Tiempo en la empresa" de la ficha: verde hasta 60 días, amarillo 61 a 75, rojo 76 o más; gris si ya se marcó Queda */
+function tiempoBloque(p) {
+  const pr = prueba(p); if (!pr || !pr.empezo) return "";
+  const d = pr.lleva, c = p.prueba90 === "Queda" ? "mute" : d <= 60 ? "good" : d <= 75 ? "warn" : "bad", tramo = d <= 60 ? "Hasta 60 días" : d <= 75 ? "Entre 61 y 75 días" : "76 días o más";
+  const bg = c === "mute" ? "var(--surface-2)" : `var(--${c}-soft)`, fg = c === "mute" ? "var(--muted)" : `var(--${c})`;
+  const f = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
+  return `<section class="bloque" style="background:${bg};border-color:${fg}"><h3>Tiempo en la empresa</h3>
+    <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:2px 0 10px"><span style="font-size:2em;font-weight:700;line-height:1;color:${fg}">${d} ${d === 1 ? "día" : "días"}</span><span class="pill ${c}" style="background:#fff">${tramo}</span></div>
+    <dl>${f("Desde", fmtD(p.alta))}${f(pr.falta >= 0 ? "Cumple 90 días" : "Cumplió 90 días", fmtD(pr.dia90) + ` <span class="muted small">(${faltaTxt(pr.falta)})</span>`)}${f("Decisión", `${pruebaDecPill(p)} <span style="white-space:nowrap">${pruebaBtns(p, true)}</span>`)}</dl></section>`;
+}
 async function marcarPrueba(pid, dec) {
   const per = S.personal.find(x => x.id === pid); if (!per) return;
   const rec = dec ? {prueba90: dec, prueba90Fecha: today(), prueba90Por: S.perfil?.nombre || null} : {prueba90: null, prueba90Fecha: null, prueba90Por: null};
@@ -1767,12 +1774,13 @@ function vPersonal() {
     ${bloque("Datos personales", [fila("Nombre", ped(nombrePila(p))), fila("Apellido", ped(p.apellido) || (nombrePila(p) === p.nombre ? `<span class="muted small">Sin separar (tocá Editar)</span>` : "")),
       ...(priv("documentos") ? [fila("Cédula", ped(p.documento)), fila("Nacimiento", p.nacimiento ? fmtD(p.nacimiento) + ` <span class="muted small">(${edadTxt(p.nacimiento)})</span>` : ""), fila("Teléfono", ped(p.telefono))] : []),
       ...(priv("contacto") ? [fila("Email", ped(p.email)), fila("Dirección", ped(p.domicilio)), fila("Emergencia", ped([p.emergenciaNombre, p.emergenciaTel].filter(Boolean).join(" · ")))] : [])])}
-    ${bloque("Trabajo", [fila("Sector", ped(p.sector === "Sala" ? "Salón" : p.sector)), fila("Cargo", ped(p.cargo)), fila("Ingreso", p.alta ? fmtD(p.alta) + ` <span class="muted small">(${antigTxt(p.alta, p.baja && p.baja < today() ? p.baja : null)})</span>` : ""), fila("Alta BPS", p.fechaAltaBps ? fmtD(p.fechaAltaBps) : `<span class="muted small">Sin cargar</span>`), fila("Período de prueba", pruebaFichaTxt(p)),
+    ${bloque("Trabajo", [fila("Sector", ped(p.sector === "Sala" ? "Salón" : p.sector)), fila("Cargo", ped(p.cargo)), fila("Ingreso", p.alta ? fmtD(p.alta) + ` <span class="muted small">(${antigTxt(p.alta, p.baja && p.baja < today() ? p.baja : null)})</span>` : ""), fila("Alta BPS", p.fechaAltaBps ? fmtD(p.fechaAltaBps) : `<span class="muted small">Sin cargar</span>`),
       p.baja ? fila("Baja", fmtD(p.baja) + (p.bajaMotivo ? " · " + esc(p.bajaMotivo) : "")) : "", fila("Horario", ped(p.horario)), fila("Laudo", p.laudo ? "Cobra por laudo" : "No"), fila("Contrato", p.contrato === "Sí" ? "Firmado" : p.contrato === "No" ? `<span class="pill warn">Sin firmar</span>` : ""),
       fila("BPS", [p.baja ? bpsTxt(p.bajaBps, p.bajaBpsPor, "Baja") : ""].filter(Boolean).join("<br>"))])}
     ${priv("sueldos") || priv("cuentas") ? bloque("Sueldo y banco", [...(priv("sueldos") ? [fila("Líquido", p.sueldoLiquido ? pesos(p.sueldoLiquido) : p.laudo ? "Laudo" : ""), fila("Nominal", p.sueldoNominal ? pesos(p.sueldoNominal) : "")] : []),
       ...(priv("cuentas") ? [fila("Banco", ped(p.banco)), fila("Cuenta", ped(p.cuenta))] : [])]) : ""}
     ${bloque("Papeles del restorán", CARNES.map(([k, l]) => { const c = carneEst(p[k]); return fila(l, `<span class="pill ${c.cls}">${c.txt}</span>`); }))}
+    ${tiempoBloque(p)}
     ${p.notas ? bloque("Notas", [`<dd style="grid-column:1/-1">${esc(p.notas)}</dd>`]) : ""}
     </div>
     ${p.id ? `<div class="wide" style="margin-top:14px"><h3 style="margin:0 0 8px">Adelantos</h3>${adelDesgloseHtml(adelDe(p))}
