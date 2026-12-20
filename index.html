@@ -358,32 +358,29 @@ async function descargarPdfPersonal() {
   const f = $("#fPdf"); if (!f) return;
   const campos = PDF_CAMPOS.filter(([k, , g]) => (!g || priv(g)) && f.querySelector(`[name="c_${k}"]`)?.checked);
   if (!campos.length) { toast("Tildá al menos un campo"); return; }
-  const sec = f.querySelector("[name=sector]").value, est = f.querySelector("[name=estado]").value;
+  const sec = f.querySelector("[name=sector]").value, est = f.querySelector("[name=estado]").value, conStats = !!f.querySelector("[name=conStats]")?.checked;
   const lista = sortBy(S.personal, "nombre").filter(p => (!sec || p.sector === sec) && (est === "todos" || (est === "bajas") === (estadoPersona(p) === "Baja")));
   if (!lista.length) { toast("No hay personas con ese filtro"); return; }
   toast("Armando el PDF…");
-  try {
-    await cargarScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js");
-    await cargarScript("https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js");
-  } catch (e) { toast("No se pudo cargar el generador de PDF. Probá de nuevo."); return; }
-  const {jsPDF} = window.jspdf;
-  const doc = new jsPDF({orientation: campos.length > 6 ? "landscape" : "portrait", unit: "mm", format: "a4"});
-  const W = doc.internal.pageSize.getWidth();
-  const logo = document.querySelector("img.logo")?.src;
-  if (logo) { try { doc.addImage(logo, "JPEG", 14, 10, 22, 22 * 0.6); } catch (e) {} }
-  doc.setFont("helvetica", "bold"); doc.setFontSize(14);
+  if (!await cargarJsPdf()) return;
+  const {jsPDF} = window.jspdf, orient = campos.length > 6 ? "landscape" : "portrait";
+  const doc = new jsPDF({orientation: conStats ? "portrait" : orient, unit: "mm", format: "a4"});
   const secTxt = sec ? (sec === "Sala" ? "Salón" : sec) : "Todos los sectores";
-  doc.text("Personal · " + secTxt, logo ? 40 : 14, 17);
-  doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(110);
-  doc.text(`${est === "activos" ? "Activos" : est === "bajas" ? "Bajas" : "Activos y bajas"} · ${lista.length} ${lista.length === 1 ? "persona" : "personas"} · ${fmtD(today())}`, logo ? 40 : 14, 23);
-  doc.setTextColor(0);
+  if (conStats) {
+    const d = statsDatos(sec);
+    pdfEncabezado(doc, "Estadísticas · " + secTxt, `${d.N} ${d.N === 1 ? "persona activa" : "personas activas"} · ${fmtD(today())}`);
+    pdfStatsDibujar(doc, d, 32);
+    doc.addPage("a4", orient);
+  }
+  const W = doc.internal.pageSize.getWidth();
+  pdfEncabezado(doc, "Personal · " + secTxt, `${est === "activos" ? "Activos" : est === "bajas" ? "Bajas" : "Activos y bajas"} · ${lista.length} ${lista.length === 1 ? "persona" : "personas"} · ${fmtD(today())}`);
   doc.autoTable({
     startY: 30, head: [campos.map(([, l]) => l)], body: lista.map(p => campos.map(([k]) => pdfValor(p, k))),
     styles: {fontSize: campos.length > 10 ? 7 : 8.5, cellPadding: 1.6, overflow: "linebreak"},
     headStyles: {fillColor: [40, 36, 32], textColor: 255, fontStyle: "bold"},
-    alternateRowStyles: {fillColor: [246, 244, 240]}, margin: {left: 14, right: 14},
-    didDrawPage: d => { doc.setFontSize(8); doc.setTextColor(140); doc.text("Toro Negro · Caja y personal", 14, doc.internal.pageSize.getHeight() - 8); doc.text("Página " + doc.internal.getNumberOfPages(), W - 14, doc.internal.pageSize.getHeight() - 8, {align: "right"}); doc.setTextColor(0); }
+    alternateRowStyles: {fillColor: [246, 244, 240]}, margin: {left: 14, right: 14}
   });
+  for (let i = 1; i <= doc.internal.getNumberOfPages(); i++) { doc.setPage(i); pdfPie(doc, doc.internal.pageSize.getWidth(), i); }
   doc.save(`personal_${(sec || "todos").toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "_")}_${today()}.pdf`);
 }
 const plegCard = (key, titulo, fijo) => fijo ? `<div class="card"><h3>${titulo}</h3>` : (ui.abiertos.has(key)
@@ -1720,43 +1717,96 @@ async function descargarPdfBajas() {
 /* estadísticas del personal (solo visual): se calculan sobre los activos de hoy */
 const GENEROS = ["Masculino", "Femenino"];
 const EDADES = [["Menos de 20", 0, 19], ["20 a 24", 20, 24], ["25 a 29", 25, 29], ["30 a 39", 30, 39], ["40 a 49", 40, 49], ["50 o más", 50, 999]];
-function statsPersonalHtml() {
-  const hoy = today(), mes = hoy.slice(0, 7);
-  const act = S.personal.filter(p => estadoPersona(p) === "Activo"), N = act.length;
-  const porEntrar = S.personal.filter(p => estadoPersona(p) === "Por entrar").length;
-  const altasMes = S.personal.filter(p => (p.alta || "").startsWith(mes) && p.alta <= hoy).length;
-  const bajasMes = S.personal.filter(p => (p.baja || "").startsWith(mes) && p.baja < hoy).length;
+/* datos de las estadísticas: activos de hoy, de un sector o de todos (los usan la pantalla y los PDF) */
+function statsDatos(sector) {
+  const hoy = today(), mes = hoy.slice(0, 7), mesTxt = MESES_L[+mes.slice(5) - 1];
+  const base = S.personal.filter(p => !sector || p.sector === sector);
+  const act = base.filter(p => estadoPersona(p) === "Activo"), N = act.length;
+  const porEntrar = base.filter(p => estadoPersona(p) === "Por entrar").length;
+  const altasMes = base.filter(p => (p.alta || "").startsWith(mes) && p.alta <= hoy).length;
+  const bajasMes = base.filter(p => (p.baja || "").startsWith(mes) && p.baja < hoy).length;
   const sec = x => x === "Sala" ? "Salón" : x || "Sin sector";
-  const barras = (filas, total = N) => filas.map(([l, n, mute]) => `<div class="barra"><span>${esc(l)}</span><span class="bt"><i class="${mute ? "mute" : ""}" style="width:${total ? Math.round(n / total * 100) : 0}%"></i></span><span class="n">${n}${total ? " · " + Math.round(n / total * 100) + "%" : ""}</span></div>`).join("");
   const cuenta = f => { const m = new Map(); act.forEach(p => { const k = f(p); m.set(k, (m.get(k) || 0) + 1); }); return m; };
-  const porSec = [...cuenta(p => sec(p.sector))].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   const gen = cuenta(p => p.genero || ""), sinGen = gen.get("") || 0;
   const dias = p => Math.round((parseISO(hoy) - parseISO(p.alta)) / 864e5);
   const conAlta = act.filter(p => p.alta);
   const ant = [["Menos de 30 días", conAlta.filter(p => dias(p) < 30).length], ["30 a 89 días", conAlta.filter(p => dias(p) >= 30 && dias(p) < 90).length], ["90 días o más", conAlta.filter(p => dias(p) >= 90).length]];
   const prom = conAlta.length ? Math.round(conAlta.reduce((s, p) => s + dias(p), 0) / conAlta.length) : 0;
   const conNac = act.filter(p => p.nacimiento), edad = p => Math.floor(difMeses(p.nacimiento, hoy) / 12);
-  const edades = EDADES.map(([l, a, b]) => [l, conNac.filter(p => edad(p) >= a && edad(p) <= b).length]);
   const edadProm = conNac.length ? Math.round(conNac.reduce((s, p) => s + edad(p), 0) / conNac.length) : 0;
-  const conFirm = act.filter(p => p.contrato === "Sí").length, sinFirm = act.filter(p => p.contrato === "No"), sinDato = act.filter(p => p.contrato !== "Sí" && p.contrato !== "No");
+  const sinFirm = act.filter(p => p.contrato === "No"), sinDato = act.filter(p => p.contrato !== "Sí" && p.contrato !== "No");
   const sinSueldo = act.filter(p => !p.sueldoLiquido && !p.laudo);
-  const nombres = l => l.length ? `<div class="small muted" style="margin:2px 0 6px">${l.map(p => `<a href="#" class="lnk" data-act="editPer" data-id="${esc(p.id)}">${esc(p.nombre)}</a>`).join(", ")}</div>` : "";
+  const grupos = [];
+  if (!sector) grupos.push({titulo: "Por sector", filas: [...cuenta(p => sec(p.sector))].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))});
+  grupos.push({titulo: "Género", filas: [...GENEROS.map(g => [g, gen.get(g) || 0]), ...[...gen].filter(([g]) => g && !GENEROS.includes(g)), ...(sinGen ? [["Sin cargar", sinGen, true]] : [])]});
+  if (priv("documentos")) grupos.push({titulo: "Edades", extra: edadProm ? "promedio " + edadProm + " años" : "", filas: [...EDADES.map(([l, a, b]) => [l, conNac.filter(p => edad(p) >= a && edad(p) <= b).length]), ...(N - conNac.length ? [["Sin fecha de nacimiento", N - conNac.length, true]] : [])]});
+  grupos.push({titulo: "Tiempo en la empresa", filas: [...ant, ...(N - conAlta.length ? [["Sin fecha de ingreso", N - conAlta.length, true]] : [])]});
+  grupos.push({titulo: "Contratos", filas: [["Firmado", act.filter(p => p.contrato === "Sí").length], ["Sin firmar", sinFirm.length], ["Sin dato", sinDato.length, true]], nombres: sinFirm, nombresTxt: "Sin firmar"});
+  if (priv("sueldos")) grupos.push({titulo: "Sueldos sin cargar", texto: sinSueldo.length ? `${sinSueldo.length} ${sinSueldo.length === 1 ? "persona activa sin sueldo líquido ni laudo" : "personas activas sin sueldo líquido ni laudo"}` : "Todos tienen el sueldo cargado.", nombres: sinSueldo});
+  return {sector, N, grupos, tiles: [
+    ["Activos", String(N), porEntrar ? porEntrar + " por entrar" : "Nadie por entrar"],
+    ["Altas del mes", String(altasMes), "Entraron en " + mesTxt],
+    ["Bajas del mes", String(bajasMes), "Se fueron en " + mesTxt],
+    ["Antigüedad promedio", prom + " días", ant[2][1] + " ya pasaron los 90"]]};
+}
+function statsPersonalHtml() {
+  const d = statsDatos(""), N = d.N;
+  const barras = filas => filas.map(([l, n, mute]) => `<div class="barra"><span>${esc(l)}</span><span class="bt"><i class="${mute ? "mute" : ""}" style="width:${N ? Math.round(n / N * 100) : 0}%"></i></span><span class="n">${n}${N ? " · " + Math.round(n / N * 100) + "%" : ""}</span></div>`).join("");
+  const nombres = l => l && l.length ? `<div class="small muted" style="margin:2px 0 6px">${l.map(p => `<a href="#" class="lnk" data-act="editPer" data-id="${esc(p.id)}">${esc(p.nombre)}</a>`).join(", ")}</div>` : "";
   return `<div class="card stats">
-    <div class="toolbar"><h3 style="margin:0">Estadísticas del personal</h3><span class="muted small">Sobre las ${N} personas activas hoy</span></div>
-    <div class="grid" style="margin-top:10px">
-      <div class="tile"><div class="label">Activos</div><div class="num">${N}</div><div class="note">${porEntrar ? porEntrar + " por entrar" : "Nadie por entrar"}</div></div>
-      <div class="tile"><div class="label">Altas del mes</div><div class="num">${altasMes}</div><div class="note">Entraron en ${MESES_L[+mes.slice(5) - 1]}</div></div>
-      <div class="tile"><div class="label">Bajas del mes</div><div class="num">${bajasMes}</div><div class="note">Se fueron en ${MESES_L[+mes.slice(5) - 1]}</div></div>
-      <div class="tile"><div class="label">Antigüedad promedio</div><div class="num">${prom} días</div><div class="note">${ant[2][1]} ya pasaron los 90</div></div>
-    </div>
-    <div class="statsBloques">
-      <section><h4>Por sector</h4>${barras(porSec)}</section>
-      <section><h4>Género</h4>${barras([...GENEROS.map(g => [g, gen.get(g) || 0]), ...[...gen].filter(([g]) => g && !GENEROS.includes(g)), ...(sinGen ? [["Sin cargar", sinGen, true]] : [])])}</section>
-      ${priv("documentos") ? `<section><h4>Edades${edadProm ? ` <span style="text-transform:none;letter-spacing:0;font-weight:500">· promedio ${edadProm} años</span>` : ""}</h4>${barras([...edades, ...(N - conNac.length ? [["Sin fecha de nacimiento", N - conNac.length, true]] : [])])}</section>` : ""}
-      <section><h4>Tiempo en la empresa</h4>${barras([...ant, ...(N - conAlta.length ? [["Sin fecha de ingreso", N - conAlta.length, true]] : [])])}</section>
-      <section><h4>Contratos</h4>${barras([["Firmado", conFirm], ["Sin firmar", sinFirm.length], ["Sin dato", sinDato.length, true]])}${nombres(sinFirm)}</section>
-      ${priv("sueldos") ? `<section><h4>Sueldos sin cargar</h4>${sinSueldo.length ? `<div class="small"><strong>${sinSueldo.length}</strong> ${sinSueldo.length === 1 ? "persona activa sin sueldo líquido ni laudo" : "personas activas sin sueldo líquido ni laudo"}</div>${nombres(sinSueldo)}` : `<div class="small muted">Todos tienen el sueldo cargado.</div>`}</section>` : ""}
-    </div></div>`;
+    <div class="toolbar"><div><h3 style="margin:0">Estadísticas del personal</h3><span class="muted small">Sobre las ${N} personas activas hoy</span></div><button class="b small" type="button" data-act="statsPdf">Descargar PDF estadísticas</button></div>
+    <div class="grid" style="margin-top:10px">${d.tiles.map(([l, n, note]) => `<div class="tile"><div class="label">${esc(l)}</div><div class="num">${esc(n)}</div><div class="note">${esc(note)}</div></div>`).join("")}</div>
+    <div class="statsBloques">${d.grupos.map(g => `<section><h4>${esc(g.titulo)}${g.extra ? ` <span style="text-transform:none;letter-spacing:0;font-weight:500">· ${esc(g.extra)}</span>` : ""}</h4>${g.filas ? barras(g.filas) : `<div class="small${g.nombres?.length ? "" : " muted"}">${esc(g.texto)}</div>`}${nombres(g.nombres)}</section>`).join("")}</div></div>`;
+}
+/* dibuja las estadísticas en un PDF de jsPDF desde y; devuelve el y donde termina */
+function pdfStatsDibujar(doc, d, y) {
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 14, cw = W - 2 * M, N = d.N;
+  const tw = (cw - 12) / 4;
+  d.tiles.forEach(([l, n, note], i) => { const x = M + i * (tw + 4);
+    doc.setDrawColor(222, 218, 213); doc.setLineWidth(0.3); doc.roundedRect(x, y, tw, 21, 2, 2);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(110); doc.text(l.toUpperCase(), x + 3, y + 5);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(15); doc.setTextColor(29, 27, 25); doc.text(n, x + 3, y + 12.5);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(110); doc.text(doc.splitTextToSize(note, tw - 6)[0], x + 3, y + 18); });
+  y += 29;
+  const colW = (cw - 10) / 2, ys = [y, y];
+  d.grupos.forEach(g => {
+    const c = ys[0] <= ys[1] ? 0 : 1, x = M + c * (colW + 10); let yy = ys[c];
+    const alto = 6 + (g.filas ? g.filas.length * 5.6 : 5) + (g.nombres?.length ? 4 * doc.splitTextToSize(g.nombres.map(p => p.nombre).join(", "), colW).length + 3 : 0);
+    if (yy + alto > H - 16) { doc.addPage("a4", "portrait"); ys[0] = ys[1] = yy = 18; }
+    doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(110); doc.text(g.titulo.toUpperCase() + (g.extra ? "  · " + g.extra : ""), x, yy); yy += 5;
+    if (g.filas) g.filas.forEach(([l, n, mute]) => { const pct = N ? n / N : 0, bx = x + colW * 0.42, bw = colW * 0.36;
+      doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(29, 27, 25); doc.text(l, x, yy + 2.6);
+      doc.setFillColor(239, 237, 234); doc.roundedRect(bx, yy, bw, 3, 1.5, 1.5, "F");
+      if (pct > 0) { if (mute) doc.setFillColor(190, 185, 180); else doc.setFillColor(217, 86, 30); doc.roundedRect(bx, yy, Math.max(bw * pct, 3), 3, 1.5, 1.5, "F"); }
+      doc.setFontSize(8.5); doc.setTextColor(110); doc.text(`${n}${N ? " · " + Math.round(pct * 100) + "%" : ""}`, x + colW, yy + 2.6, {align: "right"}); yy += 5.6; });
+    else { doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(29, 27, 25); doc.text(g.texto, x, yy + 2.6); yy += 5; }
+    if (g.nombres?.length) { doc.setFontSize(7.5); doc.setTextColor(110); const ls = doc.splitTextToSize((g.nombresTxt ? g.nombresTxt + ": " : "") + g.nombres.map(p => p.nombre).join(", "), colW); doc.text(ls, x, yy + 2); yy += ls.length * 3.4 + 2; }
+    doc.setTextColor(0); ys[c] = yy + 6;
+  });
+  return Math.max(ys[0], ys[1]);
+}
+const pdfPie = (doc, W, i) => { doc.setFontSize(8); doc.setTextColor(140); doc.text("Toro Negro · Caja y personal", 14, doc.internal.pageSize.getHeight() - 8); doc.text("Página " + i + " de " + doc.internal.getNumberOfPages(), W - 14, doc.internal.pageSize.getHeight() - 8, {align: "right"}); doc.setTextColor(0); };
+const pdfEncabezado = (doc, titulo, sub) => {
+  const logo = document.querySelector("img.logo")?.src;
+  if (logo) { try { doc.addImage(logo, "JPEG", 14, 10, 22, 22 * 0.6); } catch (e) {} }
+  doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.setTextColor(0); doc.text(titulo, logo ? 40 : 14, 17);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(110); doc.text(sub, logo ? 40 : 14, 23); doc.setTextColor(0);
+};
+async function cargarJsPdf() {
+  try {
+    await cargarScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js");
+    await cargarScript("https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js");
+    return true;
+  } catch (e) { toast("No se pudo cargar el generador de PDF. Probá de nuevo."); return false; }
+}
+async function descargarPdfStats() {
+  toast("Armando el PDF…");
+  if (!await cargarJsPdf()) return;
+  const doc = new window.jspdf.jsPDF({orientation: "portrait", unit: "mm", format: "a4"}), W = doc.internal.pageSize.getWidth(), d = statsDatos("");
+  pdfEncabezado(doc, "Estadísticas del personal", `Todos los sectores · ${d.N} personas activas · ${fmtD(today())}`);
+  pdfStatsDibujar(doc, d, 32);
+  for (let i = 1; i <= doc.internal.getNumberOfPages(); i++) { doc.setPage(i); pdfPie(doc, W, i); }
+  doc.save(`estadisticas_personal_${today()}.pdf`);
 }
 
 function vPersonal() {
@@ -1862,6 +1912,7 @@ function vPersonal() {
       <label class="fl">Sector<select name="sector"><option value="">Todos los sectores</option>${[...new Set(["Sala","Cocina","Barra","Limpieza","Caja","Administración",...S.personal.map(p => p.sector).filter(Boolean)])].map(x => `<option value="${esc(x)}" ${ui.personalSector === x ? "selected" : ""}>${esc(x === "Sala" ? "Salón" : x)}</option>`).join("")}</select></label>
       <label class="fl">Personas<select name="estado">${[["activos","Activos"],["bajas","Bajas"],["todos","Todos"]].map(([k,l]) => `<option value="${k}" ${ui.personalEstado === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <div class="wide"><div class="small muted" style="margin-bottom:4px">Datos a incluir</div><div class="btns" style="gap:6px 14px">${PDF_CAMPOS.filter(([, , g]) => !g || priv(g)).map(([k, l]) => `<label class="small" style="display:flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" name="c_${k}" ${["nombre","sector","cargo","alta"].includes(k) ? "checked" : ""} style="width:auto"> ${l}</label>`).join("")}</div></div>
+      <label class="small wide" style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="conStats" checked style="width:auto"> Incluir estadísticas del sector elegido (primera hoja)</label>
       <div class="btns wide"><button class="b primary" type="button" data-act="pdfBajar">Descargar PDF</button><button class="b" type="button" data-act="pdfPer">Cancelar</button></div>
     </form>` : ""}
     ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Nombre</th><th>Sector</th><th><button type="button" class="b small" data-act="perOrdenTh" title="Tocá para ordenar: más viejos, más nuevos, A-Z" style="padding:2px 8px;font:inherit;text-transform:inherit;letter-spacing:inherit;white-space:normal;text-align:left">Días en la empresa ${ui.personalOrden === "viejos" ? "▼" : ui.personalOrden === "nuevos" ? "▲" : "↕"}</button></th>${priv("sueldos") ? `<th class="n">Sueldo líquido</th>` : ""}<th class="n">Adelantos</th><th>Estado</th></tr></thead><tbody>${list.map(p => { const est = estadoPersona(p); const ad = adelPendDesc(p.nombre); return `<tr class="click" data-act="editPer" data-id="${p.id}"><td>${esc(p.nombre)}<div class="muted small">${esc(p.cargo || "")}</div></td><td>${esc(p.sector || "")}</td><td>${diasCelda(p)}</td>${priv("sueldos") ? `<td class="n">${ui.ocultarSueldos ? "•••••" : p.sueldoLiquido ? pesos(p.sueldoLiquido) : p.laudo ? "Laudo" : "—"}</td>` : ""}<td class="n">${ad ? pesos(ad) : "—"}</td><td><span class="pill ${est === "Activo" ? "good" : est === "Baja" ? "bad" : "acc"}">${est}${est === "Baja" ? " " + fmtD(p.baja).slice(0,5) : ""}</span>${p.baja && est !== "Baja" ? ` <span class="pill bad">${p.baja === today() ? "Último día hoy" : "Baja el " + fmtD(p.baja).slice(0,5)}</span>` : ""}${est !== "Baja" ? CARNES.map(([k, l]) => { const c = carneEst(p[k]); return c.alerta ? ` <span class="pill ${c.cls}" title="${esc(l + ": " + c.txt)}">${c.cls === "bad" ? "Carné vencido" : "Carné por vencer"}</span>` : ""; }).join("") : ""}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">No hay personas que coincidan.</div>`}
@@ -2744,6 +2795,7 @@ document.addEventListener("click", async ev => {
     case "pfAyer": { const d = new Date(parseISO(today()) - 864e5); const a = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); ui.pagoFecha = {desde: a, hasta: a}; render(); break; }
     case "pdfPer": ui.pdfAbierto = !ui.pdfAbierto; render(); break;
     case "pdfBajar": descargarPdfPersonal(); break;
+    case "statsPdf": descargarPdfStats(); break;
     case "exportCsv": exportar("csv", id); break;
   }
 });
