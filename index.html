@@ -185,7 +185,7 @@ const S = {cfg: {cotizacion: 41, diasAcreditacion: 15}, ready: {}, canWrite: tru
 COLS.forEach(c => S[c] = []);
 let db = null, dl = true;
 let tab = "resumen";
-const ui = {editing: {}, ccSel: {}, ccModo: {}, ccMonto: {}, ccAprox: {}, pgFecha: {}, pgRef: {}, pgArch: {}, sistemaFil: "faltan", ccForm: null, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resGrupos: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, libPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalOrden: "nombre", pruebaRecien: [], personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, pagarBaja: null, despagarBaja: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true, mpAbierto: null, mpPer: "todo", mpDesde: "", mpHasta: "", ult7: new Set()};
+const ui = {editing: {}, ccSel: {}, ccModo: {}, ccMonto: {}, ccAprox: {}, pgFecha: {}, pgRef: {}, pgArch: {}, sistemaFil: "faltan", ccForm: null, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resGrupos: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, libPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalOrden: "nombre", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, pagarBaja: null, despagarBaja: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true, mpAbierto: null, mpPer: "todo", mpDesde: "", mpHasta: "", ult7: new Set()};
 
 const TABS = [["resumen","Resumen"],["cfuerte","Plata de caja fuerte"],["adelantos","Adelantos"],["libres","Horas extra y días libres"],["propinas","Propinas"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["proveedores","Proveedores"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
 
@@ -772,45 +772,29 @@ const prueba = p => {
   const hoy = today(), dia90 = addDays(p.alta, PRUEBA_DIAS - 1), hasta = p.baja && p.baja < hoy ? p.baja : hoy;
   return {dia90, lleva: Math.max(0, difDias(p.alta, hasta) + 1), falta: difDias(hoy, dia90), empezo: p.alta <= hoy};
 };
-const pruebaPend = () => S.personal.filter(p => estadoPersona(p) === "Activo" && !p.prueba90 && p.alta).map(p => ({p, pr: prueba(p)}))
-  .filter(({pr}) => pr.falta <= PRUEBA_AVISO).sort((a, b) => a.pr.dia90.localeCompare(b.pr.dia90) || a.p.nombre.localeCompare(b.p.nombre));
+const pruebaPend = () => S.personal.filter(p => estadoPersona(p) === "Activo" && p.alta).map(p => ({p, pr: prueba(p)}))
+  .filter(({pr}) => pr.falta >= 0 && pr.falta <= PRUEBA_AVISO).sort((a, b) => a.pr.dia90.localeCompare(b.pr.dia90) || a.p.nombre.localeCompare(b.p.nombre));
 const faltaTxt = f => f > 1 ? `faltan ${f} días` : f === 1 ? "falta 1 día" : f === 0 ? "cumple hoy" : f === -1 ? "cumplió ayer" : `cumplió hace ${-f} días`;
-const pruebaDecPill = p => p.prueba90 ? `<span class="pill ${p.prueba90 === "Queda" ? "good" : "bad"}">${esc(p.prueba90)}</span> <span class="muted small">marcado el ${fmtD(p.prueba90Fecha)}${p.prueba90Por ? " por " + esc(p.prueba90Por) : ""}</span>` : `<span class="pill warn">Sin decidir</span>`;
-const pruebaBtns = (p, deshacer) => niv("personal") < 3 ? "" : p.prueba90
-  ? (deshacer ? ` <button class="b small" type="button" data-act="pruebaUndo" data-id="${p.id}">Deshacer</button>` : "")
-  : `<button class="b small primary" type="button" data-act="pruebaSi" data-id="${p.id}">Queda</button> <button class="b small" type="button" data-act="pruebaNo" data-id="${p.id}">No queda</button>`;
-/* recuadro "Tiempo en la empresa" de la ficha: verde hasta 60 días, amarillo 61 a 75, rojo 76 o más; gris si ya se marcó Queda */
-const tiempoColor = (p, d) => p.prueba90 === "Queda" || estadoPersona(p) === "Baja" ? "mute" : d <= 60 ? "good" : d <= 75 ? "warn" : "bad";
+/* color por días en la empresa: verde hasta 60, amarillo 61 a 75, rojo 76 a 90; gris pasados los 90 o si es baja */
+const tiempoColor = (p, d) => estadoPersona(p) === "Baja" || d > PRUEBA_DIAS ? "mute" : d <= 60 ? "good" : d <= 75 ? "warn" : "bad";
+const diasTxt = d => `${d} ${d === 1 ? "día" : "días"}`;
 /* celda "Días en la empresa" de la lista de Personal */
 function diasCelda(p) {
   const pr = prueba(p); if (!pr) return "—";
   if (!pr.empezo) return `<span class="pill mute">Empieza ${fmtD(p.alta).slice(0, 5)}</span><div class="muted small">desde ${fmtD(p.alta)}</div>`;
-  const c = tiempoColor(p, pr.lleva);
-  return `<span class="pill ${c}" style="font-size:12.5px">${pr.lleva} ${pr.lleva === 1 ? "día" : "días"}</span>${p.prueba90 === "Queda" ? ` <span class="muted small">Queda</span>` : p.prueba90 === "No queda" ? ` <span class="pill bad">No queda</span>` : ""}<div class="muted small">desde ${fmtD(p.alta)}</div>`;
+  return `<span class="pill ${tiempoColor(p, pr.lleva)}" style="font-size:12.5px">${diasTxt(pr.lleva)}</span><div class="muted small">desde ${fmtD(p.alta)}</div>`;
 }
+/* recuadro "Tiempo en la empresa" de la ficha */
 function tiempoBloque(p) {
   const pr = prueba(p); if (!pr || !pr.empezo) return "";
-  const d = pr.lleva, c = tiempoColor(p, d), tramo = d <= 60 ? "Hasta 60 días" : d <= 75 ? "Entre 61 y 75 días" : "76 días o más";
-  const bg = c === "mute" ? "var(--surface-2)" : `var(--${c}-soft)`, fg = c === "mute" ? "var(--muted)" : `var(--${c})`;
   const f = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
-  return `<section class="bloque" style="background:${bg};border-color:${fg}"><h3>Tiempo en la empresa</h3>
-    <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:2px 0 10px"><span style="font-size:2em;font-weight:700;line-height:1;color:${fg}">${d} ${d === 1 ? "día" : "días"}</span><span class="pill ${c}" style="background:#fff">${tramo}</span></div>
-    <dl>${f("Desde", fmtD(p.alta))}${f(pr.falta >= 0 ? "Cumple 90 días" : "Cumplió 90 días", fmtD(pr.dia90) + ` <span class="muted small">(${faltaTxt(pr.falta)})</span>`)}${f("Decisión", `${pruebaDecPill(p)} <span style="white-space:nowrap">${pruebaBtns(p, true)}</span>`)}</dl></section>`;
-}
-async function marcarPrueba(pid, dec) {
-  const per = S.personal.find(x => x.id === pid); if (!per) return;
-  const rec = dec ? {prueba90: dec, prueba90Fecha: today(), prueba90Por: S.perfil?.nombre || null} : {prueba90: null, prueba90Fecha: null, prueba90Por: null};
-  if (!(await patch("personal", pid, rec))) return;
-  Object.assign(per, rec);
-  ui.pruebaRecien = (ui.pruebaRecien || []).filter(x => x !== pid); if (dec) ui.pruebaRecien.unshift(pid);
-  toast(dec ? `${per.nombre}: ${dec}` : "Decisión borrada"); render();
+  return `<section class="bloque"><h3>Tiempo en la empresa</h3><dl>${f("Lleva", `<span class="pill ${tiempoColor(p, pr.lleva)}">${diasTxt(pr.lleva)}</span>`)}${f("Desde", fmtD(p.alta))}${f(pr.falta >= 0 ? "Cumple 90 días" : "Cumplió 90 días", fmtD(pr.dia90) + ` <span class="muted small">(${faltaTxt(pr.falta)})</span>`)}</dl></section>`;
 }
 function pruebaCard() {
   if (!niv("personal")) return "";
-  const l = pruebaPend(), rec = (ui.pruebaRecien || []).map(id => S.personal.find(x => x.id === id)).filter(p => p && p.prueba90);
-  return `<div class="card"><h3>Período de prueba (90 días)</h3><p class="muted small" style="margin:0 0 8px">Quienes cumplen 90 días de trabajo en los próximos ${PRUEBA_AVISO} días, contando desde la fecha de ingreso. Marcá si queda o no; "No queda" no da de baja a nadie.</p>
-    ${rec.length ? `<div class="recien"><strong class="small">Recién marcados</strong>${rec.map(p => `<div class="btns" style="align-items:center;margin-top:4px"><span class="pill ${p.prueba90 === "Queda" ? "good" : "bad"}">${esc(p.prueba90)}</span> <a href="#" class="lnk" data-act="pruebaFicha" data-id="${p.id}">${esc(p.nombre)}</a>${p.prueba90 === "No queda" ? ` <span class="muted small">acordate de darle la baja desde la ficha</span>` : ""}${pruebaBtns(p, true)}</div>`).join("")}</div>` : ""}
-    ${l.length ? `<div class="pruebaLista" style="margin-top:8px">${l.map(({p, pr}) => `<div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:9px 0;border-top:1px solid var(--line)"><div style="flex:1 1 200px;min-width:0"><a href="#" class="lnk" data-act="pruebaFicha" data-id="${p.id}">${esc(p.nombre)}</a><div class="muted small">${esc([p.sector === "Sala" ? "Salón" : p.sector, p.cargo].filter(Boolean).join(" · "))}</div></div><div style="flex:1 1 200px" class="small">Ingreso ${fmtD(p.alta)} · cumple 90 el <strong>${fmtD(pr.dia90)}</strong><div style="margin-top:3px"><span class="pill ${pr.falta < 0 ? "bad" : pr.falta <= 3 ? "warn" : "acc"}">${faltaTxt(pr.falta)}${pr.falta < 0 ? ", sin decidir" : ""}</span></div></div><div style="white-space:nowrap">${pruebaBtns(p) || `<span class="muted small">Sin permiso para marcar</span>`}</div></div>`).join("")}</div>` : `<div class="empty">Nadie cumple 90 días en los próximos ${PRUEBA_AVISO} días.</div>`}</div>`;
+  const l = pruebaPend();
+  return `<div class="card"><h3>Cumplen 90 días</h3><p class="muted small" style="margin:0 0 8px">Quienes cumplen 90 días de trabajo en los próximos ${PRUEBA_AVISO} días, contando desde la fecha de ingreso.</p>
+    ${l.length ? `<div class="pruebaLista" style="margin-top:8px">${l.map(({p, pr}) => `<div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:9px 0;border-top:1px solid var(--line)"><div style="flex:1 1 200px;min-width:0"><a href="#" class="lnk" data-act="pruebaFicha" data-id="${p.id}">${esc(p.nombre)}</a><div class="muted small">${esc([p.sector === "Sala" ? "Salón" : p.sector, p.cargo].filter(Boolean).join(" · "))}</div></div><div style="flex:1 1 200px" class="small">Ingreso ${fmtD(p.alta)} · cumple 90 el <strong>${fmtD(pr.dia90)}</strong></div><div><span class="pill ${tiempoColor(p, pr.lleva)}">${diasTxt(pr.lleva)}</span> <span class="pill ${pr.falta <= 3 ? "warn" : "acc"}">${faltaTxt(pr.falta)}</span></div></div>`).join("")}</div>` : `<div class="empty">Nadie cumple 90 días en los próximos ${PRUEBA_AVISO} días.</div>`}</div>`;
 }
 const carneEst = f => { if (!f) return {cls: "mute", txt: "Sin cargar"}; const d = Math.round((parseISO(f) - parseISO(today())) / 864e5); return d < 0 ? {cls: "bad", txt: "Vencido el " + fmtD(f), alerta: true} : d <= 30 ? {cls: "warn", txt: "Vence el " + fmtD(f) + (d === 0 ? " (hoy)" : " (en " + d + (d === 1 ? " día)" : " días)")), alerta: true} : {cls: "good", txt: "Vigente hasta " + fmtD(f)}; };
 const CARNES = [["carneSalud", "Carné de salud"], ["carneManipulador", "Carné de manipulador"]];
@@ -2625,10 +2609,7 @@ document.addEventListener("click", async ev => {
     case "abrirBaja": ui.bajaAbierta = ui.editing.per; render(); $("#bj_mot")?.focus(); break;
     case "cerrarBaja": ui.bajaAbierta = null; render(); break;
     case "bpsOk": marcarBps(id, el.dataset.tipo); break;
-    case "pruebaSi": marcarPrueba(id, "Queda"); break;
     case "perOrdenTh": ui.personalOrden = ui.personalOrden === "viejos" ? "nuevos" : ui.personalOrden === "nuevos" ? "nombre" : "viejos"; render(); break;
-    case "pruebaNo": marcarPrueba(id, "No queda"); break;
-    case "pruebaUndo": marcarPrueba(id, null); break;
     case "pruebaFicha": ev.preventDefault?.(); tab = "personal"; ui.editing = {per: id}; ui.perEditar = false; ui.bajaAbierta = null; render(); window.scrollTo(0, 0); break;
     case "bajasFil": ui.bajasFil = id; ui.pagarBaja = ui.despagarBaja = null; render(); break;
     case "firmaCasilla": case "pagoCasilla": break;
