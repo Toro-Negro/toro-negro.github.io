@@ -50,6 +50,18 @@ h3{font-size:13px;text-transform:uppercase;letter-spacing:.07em;color:var(--mute
 .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
 .tile .label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
 .tile .num{font-size:24px;font-weight:700;margin-top:4px}
+.statsRow{display:flex;justify-content:flex-end;margin:-8px 0 -6px}
+.statsRow button{background:none;border:0;color:var(--muted);font:inherit;font-size:12px;font-weight:600;padding:2px 4px;cursor:pointer}
+.statsRow button:hover{color:var(--accent)}
+.stats .grid{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.stats .tile{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.statsBloques{display:grid;gap:12px 22px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-top:14px}
+.statsBloques h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+.barra{display:grid;grid-template-columns:minmax(90px,38%) 1fr 64px;gap:8px;align-items:center;font-size:13px;padding:3px 0}
+.barra .bt{height:10px;border-radius:5px;background:var(--surface-2);overflow:hidden}
+.barra .bt i{display:block;height:100%;background:var(--accent);border-radius:5px}
+.barra .bt i.mute{background:var(--muted);opacity:.45}
+.barra .n{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-size:12px;white-space:nowrap}
 .tile .note{color:var(--muted);font-size:12px;margin-top:2px}
 .row2{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start}
 form.f{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
@@ -185,7 +197,7 @@ const S = {cfg: {cotizacion: 41, diasAcreditacion: 15}, ready: {}, canWrite: tru
 COLS.forEach(c => S[c] = []);
 let db = null, dl = true;
 let tab = "resumen";
-const ui = {editing: {}, ccSel: {}, ccModo: {}, ccMonto: {}, ccAprox: {}, pgFecha: {}, pgRef: {}, pgArch: {}, sistemaFil: "faltan", ccForm: null, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resGrupos: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, libPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalOrden: "nombre", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, pagarBaja: null, despagarBaja: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true, mpAbierto: null, mpPer: "todo", mpDesde: "", mpHasta: "", ult7: new Set()};
+const ui = {editing: {}, ccSel: {}, ccModo: {}, ccMonto: {}, ccAprox: {}, pgFecha: {}, pgRef: {}, pgArch: {}, sistemaFil: "faltan", ccForm: null, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resGrupos: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, libPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalOrden: "nombre", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, pagarBaja: null, despagarBaja: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true, mpAbierto: null, mpPer: "todo", mpDesde: "", mpHasta: "", ult7: new Set(), perStats: true};
 
 const TABS = [["resumen","Resumen"],["cfuerte","Plata de caja fuerte"],["adelantos","Adelantos"],["libres","Horas extra y días libres"],["propinas","Propinas"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["proveedores","Proveedores"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
 
@@ -327,7 +339,7 @@ function semanaPropina(lunes) {
 }
 const PDF_CAMPOS = [
   ["nombre", "Nombre", null], ["sector", "Sector", null], ["cargo", "Cargo", null], ["alta", "Ingreso", null], ["fechaAltaBps", "Alta BPS", null], ["baja", "Baja", null],
-  ["horario", "Horario", null], ["laudo", "Laudo", null], ["contrato", "Contrato", null],
+  ["genero", "Género", null], ["horario", "Horario", null], ["laudo", "Laudo", null], ["contrato", "Contrato", null],
   ["nacimiento", "Nacimiento", "documentos"], ["documento", "Cédula", "documentos"], ["telefono", "Teléfono", "documentos"],
   ["email", "Email", "contacto"], ["domicilio", "Dirección", "contacto"], ["emergencia", "Emergencia", "contacto"],
   ["banco", "Banco", "cuentas"], ["cuenta", "Cuenta", "cuentas"],
@@ -1705,6 +1717,48 @@ async function descargarPdfBajas() {
   doc.save(`bajas_liquidaciones_${ui.bajasFil}_${today()}.pdf`);
 }
 
+/* estadísticas del personal (solo visual): se calculan sobre los activos de hoy */
+const GENEROS = ["Masculino", "Femenino"];
+const EDADES = [["Menos de 20", 0, 19], ["20 a 24", 20, 24], ["25 a 29", 25, 29], ["30 a 39", 30, 39], ["40 a 49", 40, 49], ["50 o más", 50, 999]];
+function statsPersonalHtml() {
+  const hoy = today(), mes = hoy.slice(0, 7);
+  const act = S.personal.filter(p => estadoPersona(p) === "Activo"), N = act.length;
+  const porEntrar = S.personal.filter(p => estadoPersona(p) === "Por entrar").length;
+  const altasMes = S.personal.filter(p => (p.alta || "").startsWith(mes) && p.alta <= hoy).length;
+  const bajasMes = S.personal.filter(p => (p.baja || "").startsWith(mes) && p.baja < hoy).length;
+  const sec = x => x === "Sala" ? "Salón" : x || "Sin sector";
+  const barras = (filas, total = N) => filas.map(([l, n, mute]) => `<div class="barra"><span>${esc(l)}</span><span class="bt"><i class="${mute ? "mute" : ""}" style="width:${total ? Math.round(n / total * 100) : 0}%"></i></span><span class="n">${n}${total ? " · " + Math.round(n / total * 100) + "%" : ""}</span></div>`).join("");
+  const cuenta = f => { const m = new Map(); act.forEach(p => { const k = f(p); m.set(k, (m.get(k) || 0) + 1); }); return m; };
+  const porSec = [...cuenta(p => sec(p.sector))].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const gen = cuenta(p => p.genero || ""), sinGen = gen.get("") || 0;
+  const dias = p => Math.round((parseISO(hoy) - parseISO(p.alta)) / 864e5);
+  const conAlta = act.filter(p => p.alta);
+  const ant = [["Menos de 30 días", conAlta.filter(p => dias(p) < 30).length], ["30 a 89 días", conAlta.filter(p => dias(p) >= 30 && dias(p) < 90).length], ["90 días o más", conAlta.filter(p => dias(p) >= 90).length]];
+  const prom = conAlta.length ? Math.round(conAlta.reduce((s, p) => s + dias(p), 0) / conAlta.length) : 0;
+  const conNac = act.filter(p => p.nacimiento), edad = p => Math.floor(difMeses(p.nacimiento, hoy) / 12);
+  const edades = EDADES.map(([l, a, b]) => [l, conNac.filter(p => edad(p) >= a && edad(p) <= b).length]);
+  const edadProm = conNac.length ? Math.round(conNac.reduce((s, p) => s + edad(p), 0) / conNac.length) : 0;
+  const conFirm = act.filter(p => p.contrato === "Sí").length, sinFirm = act.filter(p => p.contrato === "No"), sinDato = act.filter(p => p.contrato !== "Sí" && p.contrato !== "No");
+  const sinSueldo = act.filter(p => !p.sueldoLiquido && !p.laudo);
+  const nombres = l => l.length ? `<div class="small muted" style="margin:2px 0 6px">${l.map(p => `<a href="#" class="lnk" data-act="editPer" data-id="${esc(p.id)}">${esc(p.nombre)}</a>`).join(", ")}</div>` : "";
+  return `<div class="card stats">
+    <div class="toolbar"><h3 style="margin:0">Estadísticas del personal</h3><span class="muted small">Sobre las ${N} personas activas hoy</span></div>
+    <div class="grid" style="margin-top:10px">
+      <div class="tile"><div class="label">Activos</div><div class="num">${N}</div><div class="note">${porEntrar ? porEntrar + " por entrar" : "Nadie por entrar"}</div></div>
+      <div class="tile"><div class="label">Altas del mes</div><div class="num">${altasMes}</div><div class="note">Entraron en ${MESES_L[+mes.slice(5) - 1]}</div></div>
+      <div class="tile"><div class="label">Bajas del mes</div><div class="num">${bajasMes}</div><div class="note">Se fueron en ${MESES_L[+mes.slice(5) - 1]}</div></div>
+      <div class="tile"><div class="label">Antigüedad promedio</div><div class="num">${prom} días</div><div class="note">${ant[2][1]} ya pasaron los 90</div></div>
+    </div>
+    <div class="statsBloques">
+      <section><h4>Por sector</h4>${barras(porSec)}</section>
+      <section><h4>Género</h4>${barras([...GENEROS.map(g => [g, gen.get(g) || 0]), ...[...gen].filter(([g]) => g && !GENEROS.includes(g)), ...(sinGen ? [["Sin cargar", sinGen, true]] : [])])}</section>
+      ${priv("documentos") ? `<section><h4>Edades${edadProm ? ` <span style="text-transform:none;letter-spacing:0;font-weight:500">· promedio ${edadProm} años</span>` : ""}</h4>${barras([...edades, ...(N - conNac.length ? [["Sin fecha de nacimiento", N - conNac.length, true]] : [])])}</section>` : ""}
+      <section><h4>Tiempo en la empresa</h4>${barras([...ant, ...(N - conAlta.length ? [["Sin fecha de ingreso", N - conAlta.length, true]] : [])])}</section>
+      <section><h4>Contratos</h4>${barras([["Firmado", conFirm], ["Sin firmar", sinFirm.length], ["Sin dato", sinDato.length, true]])}${nombres(sinFirm)}</section>
+      ${priv("sueldos") ? `<section><h4>Sueldos sin cargar</h4>${sinSueldo.length ? `<div class="small"><strong>${sinSueldo.length}</strong> ${sinSueldo.length === 1 ? "persona activa sin sueldo líquido ni laudo" : "personas activas sin sueldo líquido ni laudo"}</div>${nombres(sinSueldo)}` : `<div class="small muted">Todos tienen el sueldo cargado.</div>`}</section>` : ""}
+    </div></div>`;
+}
+
 function vPersonal() {
   const e = S.personal.find(p => p.id === ui.editing.per);
   const q = ui.personalQ.toLowerCase();
@@ -1722,6 +1776,7 @@ function vPersonal() {
     <form class="f" id="fPer">
       <label class="fl">Nombre<input id="pe_nom" name="nombre" required value="${esc(nombrePila(p))}"></label>
       <label class="fl">Apellido<input id="pe_ape" name="apellido" value="${esc(p.apellido || "")}"></label>
+      <label class="fl">Género<select id="pe_gen" name="genero">${opts([...new Set(["", ...GENEROS, ...(p.genero ? [p.genero] : [])])], p.genero || "")}</select></label>
       <label class="fl">Sector<select id="pe_sec" name="sector">${opts([...new Set(["Cocina","Postres","Sala","Barra","Limpieza","Caja","Administración","Otros", ...(p.sector ? [p.sector] : [])])], p.sector || "Cocina")}</select></label>
       <label class="fl">Cargo<input id="pe_car" name="cargo" value="${esc(p.cargo || "")}"></label>
       <label class="fl">Fecha de ingreso<input id="pe_alta" name="alta" type="date" required value="${esc(p.alta || (p.id ? "" : today()))}"></label>
@@ -1763,7 +1818,7 @@ function vPersonal() {
     <div class="toolbar"><div><h2 style="margin:0">${esc(p.nombre)}</h2><div class="muted small" style="margin-top:2px">${esc([p.sector === "Sala" ? "Salón" : p.sector, p.cargo].filter(Boolean).join(" · "))} <span class="pill ${est === "Activo" ? "good" : est === "Baja" ? "bad" : "acc"}">${est}</span>${p.baja && est !== "Baja" ? ` <span class="pill bad">${p.baja === today() ? "Último día hoy" : "Baja el " + fmtD(p.baja)}</span>` : ""}</div></div>
       <div class="btns">${niv("personal") >= 3 ? `<button class="b primary" type="button" data-act="editarPer">Editar</button>` : ""}${!p.baja && niv("personal") >= 3 ? `<button class="b" type="button" data-act="abrirBaja">Dar de baja</button>` : ""}<button class="b" type="button" data-act="cancelPer">Cerrar</button></div></div>
     <div class="bloques">
-    ${bloque("Datos personales", [fila("Nombre", ped(nombrePila(p))), fila("Apellido", ped(p.apellido) || (nombrePila(p) === p.nombre ? `<span class="muted small">Sin separar (tocá Editar)</span>` : "")),
+    ${bloque("Datos personales", [fila("Nombre", ped(nombrePila(p))), fila("Apellido", ped(p.apellido) || (nombrePila(p) === p.nombre ? `<span class="muted small">Sin separar (tocá Editar)</span>` : "")), fila("Género", ped(p.genero) || `<span class="muted small">Sin cargar</span>`),
       ...(priv("documentos") ? [fila("Cédula", ped(p.documento)), fila("Nacimiento", p.nacimiento ? fmtD(p.nacimiento) + ` <span class="muted small">(${edadTxt(p.nacimiento)})</span>` : ""), fila("Teléfono", ped(p.telefono))] : []),
       ...(priv("contacto") ? [fila("Email", ped(p.email)), fila("Dirección", ped(p.domicilio)), fila("Emergencia", ped([p.emergenciaNombre, p.emergenciaTel].filter(Boolean).join(" · ")))] : [])])}
     ${bloque("Trabajo", [fila("Sector", ped(p.sector === "Sala" ? "Salón" : p.sector)), fila("Cargo", ped(p.cargo)), fila("Ingreso", p.alta ? fmtD(p.alta) + ` <span class="muted small">(${antigTxt(p.alta, p.baja && p.baja < today() ? p.baja : null)})</span>` : ""), fila("Alta BPS", p.fechaAltaBps ? fmtD(p.fechaAltaBps) : `<span class="muted small">Sin cargar</span>`),
@@ -1788,6 +1843,8 @@ function vPersonal() {
     ${bp.length ? `<div class="tbl-wrap" style="margin-top:8px"><table><thead><tr><th></th><th>Persona</th><th>Fecha</th><th>Datos</th><th></th></tr></thead><tbody>${bp.map(({p, tipo, fecha}) => `<tr><td><span class="pill ${tipo === "alta" ? "good" : "bad"}">${tipo === "alta" ? "Alta" : "Baja"}</span></td><td><a href="#" class="lnk" data-act="bpsFicha" data-id="${p.id}">${esc(p.nombre)}</a><div class="muted small">${esc([p.sector === "Sala" ? "Salón" : p.sector, p.cargo].filter(Boolean).join(" · "))}</div></td><td>${tipo === "alta" ? "Ingresa " + fmtD(fecha) : `Trabajó desde ${fmtD(p.alta)}<br>Último día ${fmtD(fecha)}`}</td><td class="small">${tipo === "baja" ? esc(p.bajaMotivo || "Sin motivo cargado") : esc([priv("documentos") && p.documento ? "CI " + p.documento : "", priv("documentos") && p.nacimiento ? "Nació " + fmtD(p.nacimiento) : "", priv("documentos") && p.telefono ? "Tel. " + p.telefono : "", priv("sueldos") ? (p.laudo ? "Laudo" : "") + (p.sueldoNominal ? " · nominal " + pesos(p.sueldoNominal) : "") : "", priv("cuentas") && p.cuenta ? "Cuenta " + p.cuenta : ""].filter(Boolean).join(" · "))}${p.notas ? `<div class="muted" style="margin-top:3px">Notas: ${esc(p.notas)}</div>` : ""}</td><td class="n"><button class="b small primary" type="button" data-act="bpsOk" data-tipo="${tipo}" data-id="${p.id}">Marcar procesada</button><button class="b small" type="button" style="margin-left:6px" data-act="bpsFicha" data-id="${p.id}">${niv("personal") >= 3 ? "Editar datos" : "Ver ficha"}</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No hay bajas pendientes.</div>`}
     ${ui.bpsVer ? (procesadas.length ? `<h3 style="margin:12px 0 4px">Procesadas</h3><div class="tbl-wrap" data-ult7="bps-proc"><table><tbody>${procesadas.map(({p, tipo, f, por}) => `<tr><td><span class="pill ${tipo === "alta" ? "good" : "bad"}">${tipo === "alta" ? "Alta" : "Baja"}</span></td><td>${esc(p.nombre)}</td><td class="small muted">Procesada el ${fmtD(f)} por ${esc(por || "")}</td><td class="n"><button class="b small" type="button" data-act="bpsUndo" data-tipo="${tipo}" data-id="${p.id}">Volver a pendiente</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="muted small">Todavía no se marcó ninguna desde la app.</p>`) : ""}</div>`;
   return `
+  <div class="statsRow"><button type="button" data-act="perStats" aria-expanded="${ui.perStats ? "true" : "false"}">${ui.perStats ? "Ocultar estadísticas ▴" : "Ver estadísticas ▾"}</button></div>
+  ${ui.perStats ? statsPersonalHtml() : ""}
   ${bpsCard}
   ${e ? (ui.perEditar ? form(e) + bajaForm(e) : ver(e)) : ui.editing.per === "nuevo" ? form(ui.perNuevoNombre ? {nombre: ui.perNuevoNombre} : {}) : roOnly() ? "" : `<div class="card plegada"><button type="button" class="plegable" data-act="newPer" aria-expanded="false"><h3 style="margin:0">Nueva persona</h3><span class="muted">▸</span></button></div>`}
   <div class="card">
@@ -2494,7 +2551,7 @@ function vAjustes() {
 /* ---------- eventos ---------- */
 document.addEventListener("click", async ev => {
   const tb = ev.target.closest("[data-tab]");
-  if (tb) { if (Object.keys(ui.notaDraft).length) guardarNotas(); tab = tb.dataset.tab; ui.editing = {}; ui.bajaSel = null; ui.pdfPreg = false; ui.mpAbierto = null; ui.notaEdit = null; ui.provEditar = false; if (ui.provSel === "nuevo") ui.provSel = null; render(); window.scrollTo(0, 0); return; }
+  if (tb) { if (Object.keys(ui.notaDraft).length) guardarNotas(); tab = tb.dataset.tab; if (tab === "personal") ui.perStats = true; ui.editing = {}; ui.bajaSel = null; ui.pdfPreg = false; ui.mpAbierto = null; ui.notaEdit = null; ui.provEditar = false; if (ui.provSel === "nuevo") ui.provSel = null; render(); window.scrollTo(0, 0); return; }
   const el = ev.target.closest("[data-act]"); if (!el) return;
   const id = el.dataset.id, act = el.dataset.act;
   const conf = async (fn) => { if (el.dataset.confirm) { await fn(); } else { el.dataset.confirm = "1"; el.textContent = "¿Seguro? Tocá de nuevo"; setTimeout(() => { if (el.isConnected) { delete el.dataset.confirm; el.textContent = "Borrar"; } }, 3000); } };
@@ -2609,6 +2666,7 @@ document.addEventListener("click", async ev => {
     case "abrirBaja": ui.bajaAbierta = ui.editing.per; render(); $("#bj_mot")?.focus(); break;
     case "cerrarBaja": ui.bajaAbierta = null; render(); break;
     case "bpsOk": marcarBps(id, el.dataset.tipo); break;
+    case "perStats": ui.perStats = !ui.perStats; render(); break;
     case "perOrdenTh": ui.personalOrden = ui.personalOrden === "viejos" ? "nuevos" : ui.personalOrden === "nuevos" ? "nombre" : "viejos"; render(); break;
     case "pruebaFicha": ev.preventDefault?.(); tab = "personal"; ui.editing = {per: id}; ui.perEditar = false; ui.bajaAbierta = null; render(); window.scrollTo(0, 0); break;
     case "bajasFil": ui.bajasFil = id; ui.pagarBaja = ui.despagarBaja = null; render(); break;
@@ -2794,7 +2852,7 @@ document.addEventListener("submit", async ev => {
     if (await patch("personal", per.id, {baja: d.fecha, bajaMotivo: d.motivo.trim(), bajaBps: null, bajaBpsPor: null})) { toast(per.nombre + " quedó dada de baja"); ui.bajaAbierta = null; render(); }
   } else if (f.id === "fPer") {
     const apellido = (d.apellido || "").trim();
-    const rec = {nombre: [d.nombre.trim(), apellido].filter(Boolean).join(" "), apellido: apellido || null, carneSalud: d.carneSalud || null, carneManipulador: d.carneManipulador || null, sector: d.sector, cargo: d.cargo.trim(), alta: d.alta || null, fechaAltaBps: d.fechaAltaBps || null, laudo: d.laudo === "Sí", horario: d.horario.trim(), contrato: d.contrato, notas: d.notas.trim()};
+    const rec = {nombre: [d.nombre.trim(), apellido].filter(Boolean).join(" "), apellido: apellido || null, carneSalud: d.carneSalud || null, carneManipulador: d.carneManipulador || null, genero: d.genero || null, sector: d.sector, cargo: d.cargo.trim(), alta: d.alta || null, fechaAltaBps: d.fechaAltaBps || null, laudo: d.laudo === "Sí", horario: d.horario.trim(), contrato: d.contrato, notas: d.notas.trim()};
     if ("baja" in d) { rec.baja = d.baja || null; rec.bajaMotivo = (d.bajaMotivo || "").trim(); }
     if (!rec.alta) { toast("Poné la fecha de ingreso"); return; }
     if (!rec.nombre) { toast("Poné el nombre"); return; }
