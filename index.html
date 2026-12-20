@@ -185,7 +185,7 @@ const S = {cfg: {cotizacion: 41, diasAcreditacion: 15}, ready: {}, canWrite: tru
 COLS.forEach(c => S[c] = []);
 let db = null, dl = true;
 let tab = "resumen";
-const ui = {editing: {}, ccSel: {}, ccModo: {}, ccMonto: {}, ccAprox: {}, pgFecha: {}, pgRef: {}, pgArch: {}, sistemaFil: "faltan", ccForm: null, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resGrupos: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, libPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, pagarBaja: null, despagarBaja: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true, mpAbierto: null, mpPer: "todo", mpDesde: "", mpHasta: "", ult7: new Set()};
+const ui = {editing: {}, ccSel: {}, ccModo: {}, ccMonto: {}, ccAprox: {}, pgFecha: {}, pgRef: {}, pgArch: {}, sistemaFil: "faltan", ccForm: null, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resGrupos: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, libPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalOrden: "nombre", pruebaRecien: [], personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, pagarBaja: null, despagarBaja: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true, mpAbierto: null, mpPer: "todo", mpDesde: "", mpHasta: "", ult7: new Set()};
 
 const TABS = [["resumen","Resumen"],["cfuerte","Plata de caja fuerte"],["adelantos","Adelantos"],["libres","Horas extra y días libres"],["propinas","Propinas"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["proveedores","Proveedores"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
 
@@ -764,6 +764,46 @@ const nombrePila = p => { const n = p.nombre || "", a = (p.apellido || "").trim(
 const difMeses = (a, b) => { const x = parseISO(a), y = parseISO(b); let m = (y.getFullYear() - x.getFullYear()) * 12 + y.getMonth() - x.getMonth(); if (y.getDate() < x.getDate()) m--; return m; };
 const edadTxt = f => f ? Math.floor(difMeses(f, today()) / 12) + " años" : "";
 const antigTxt = (a, hasta) => { if (!a) return ""; const m = difMeses(a, hasta || today()); if (m < 1) { const d = Math.round((parseISO(hasta || today()) - parseISO(a)) / 864e5); return d <= 0 ? "empieza hoy o más adelante" : d + (d === 1 ? " día" : " días"); } const y = Math.floor(m / 12), r = m % 12; return [y ? y + (y === 1 ? " año" : " años") : "", r ? r + (r === 1 ? " mes" : " meses") : ""].filter(Boolean).join(" y "); };
+/* período de prueba: el día de ingreso es el día 1, así que cumple 90 días el ingreso + 89 */
+const PRUEBA_DIAS = 90, PRUEBA_AVISO = 15;
+const difDias = (a, b) => Math.round((parseISO(b) - parseISO(a)) / 864e5);
+const prueba = p => {
+  if (!p?.alta) return null;
+  const hoy = today(), dia90 = addDays(p.alta, PRUEBA_DIAS - 1), hasta = p.baja && p.baja < hoy ? p.baja : hoy;
+  return {dia90, lleva: Math.max(0, difDias(p.alta, hasta) + 1), falta: difDias(hoy, dia90), empezo: p.alta <= hoy};
+};
+const pruebaPend = () => S.personal.filter(p => estadoPersona(p) === "Activo" && !p.prueba90 && p.alta).map(p => ({p, pr: prueba(p)}))
+  .filter(({pr}) => pr.falta <= PRUEBA_AVISO).sort((a, b) => a.pr.dia90.localeCompare(b.pr.dia90) || a.p.nombre.localeCompare(b.p.nombre));
+const faltaTxt = f => f > 1 ? `faltan ${f} días` : f === 1 ? "falta 1 día" : f === 0 ? "cumple hoy" : f === -1 ? "cumplió ayer" : `cumplió hace ${-f} días`;
+const pruebaDecPill = p => p.prueba90 ? `<span class="pill ${p.prueba90 === "Queda" ? "good" : "bad"}">${esc(p.prueba90)}</span> <span class="muted small">marcado el ${fmtD(p.prueba90Fecha)}${p.prueba90Por ? " por " + esc(p.prueba90Por) : ""}</span>` : `<span class="pill warn">Sin decidir</span>`;
+const pruebaBtns = (p, deshacer) => niv("personal") < 3 ? "" : p.prueba90
+  ? (deshacer ? ` <button class="b small" type="button" data-act="pruebaUndo" data-id="${p.id}">Deshacer</button>` : "")
+  : `<button class="b small primary" type="button" data-act="pruebaSi" data-id="${p.id}">Queda</button> <button class="b small" type="button" data-act="pruebaNo" data-id="${p.id}">No queda</button>`;
+/* recuadro "Tiempo en la empresa" de la ficha: verde hasta 60 días, amarillo 61 a 75, rojo 76 o más; gris si ya se marcó Queda */
+function tiempoBloque(p) {
+  const pr = prueba(p); if (!pr || !pr.empezo) return "";
+  const d = pr.lleva, c = p.prueba90 === "Queda" ? "mute" : d <= 60 ? "good" : d <= 75 ? "warn" : "bad", tramo = d <= 60 ? "Hasta 60 días" : d <= 75 ? "Entre 61 y 75 días" : "76 días o más";
+  const bg = c === "mute" ? "var(--surface-2)" : `var(--${c}-soft)`, fg = c === "mute" ? "var(--muted)" : `var(--${c})`;
+  const f = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
+  return `<section class="bloque" style="background:${bg};border-color:${fg}"><h3>Tiempo en la empresa</h3>
+    <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:2px 0 10px"><span style="font-size:2em;font-weight:700;line-height:1;color:${fg}">${d} ${d === 1 ? "día" : "días"}</span><span class="pill ${c}" style="background:#fff">${tramo}</span></div>
+    <dl>${f("Desde", fmtD(p.alta))}${f(pr.falta >= 0 ? "Cumple 90 días" : "Cumplió 90 días", fmtD(pr.dia90) + ` <span class="muted small">(${faltaTxt(pr.falta)})</span>`)}${f("Decisión", `${pruebaDecPill(p)} <span style="white-space:nowrap">${pruebaBtns(p, true)}</span>`)}</dl></section>`;
+}
+async function marcarPrueba(pid, dec) {
+  const per = S.personal.find(x => x.id === pid); if (!per) return;
+  const rec = dec ? {prueba90: dec, prueba90Fecha: today(), prueba90Por: S.perfil?.nombre || null} : {prueba90: null, prueba90Fecha: null, prueba90Por: null};
+  if (!(await patch("personal", pid, rec))) return;
+  Object.assign(per, rec);
+  ui.pruebaRecien = (ui.pruebaRecien || []).filter(x => x !== pid); if (dec) ui.pruebaRecien.unshift(pid);
+  toast(dec ? `${per.nombre}: ${dec}` : "Decisión borrada"); render();
+}
+function pruebaCard() {
+  if (!niv("personal")) return "";
+  const l = pruebaPend(), rec = (ui.pruebaRecien || []).map(id => S.personal.find(x => x.id === id)).filter(p => p && p.prueba90);
+  return `<div class="card"><h3>Período de prueba (90 días)</h3><p class="muted small" style="margin:0 0 8px">Quienes cumplen 90 días de trabajo en los próximos ${PRUEBA_AVISO} días, contando desde la fecha de ingreso. Marcá si queda o no; "No queda" no da de baja a nadie.</p>
+    ${rec.length ? `<div class="recien"><strong class="small">Recién marcados</strong>${rec.map(p => `<div class="btns" style="align-items:center;margin-top:4px"><span class="pill ${p.prueba90 === "Queda" ? "good" : "bad"}">${esc(p.prueba90)}</span> <a href="#" class="lnk" data-act="pruebaFicha" data-id="${p.id}">${esc(p.nombre)}</a>${p.prueba90 === "No queda" ? ` <span class="muted small">acordate de darle la baja desde la ficha</span>` : ""}${pruebaBtns(p, true)}</div>`).join("")}</div>` : ""}
+    ${l.length ? `<div class="pruebaLista" style="margin-top:8px">${l.map(({p, pr}) => `<div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:9px 0;border-top:1px solid var(--line)"><div style="flex:1 1 200px;min-width:0"><a href="#" class="lnk" data-act="pruebaFicha" data-id="${p.id}">${esc(p.nombre)}</a><div class="muted small">${esc([p.sector === "Sala" ? "Salón" : p.sector, p.cargo].filter(Boolean).join(" · "))}</div></div><div style="flex:1 1 200px" class="small">Ingreso ${fmtD(p.alta)} · cumple 90 el <strong>${fmtD(pr.dia90)}</strong><div style="margin-top:3px"><span class="pill ${pr.falta < 0 ? "bad" : pr.falta <= 3 ? "warn" : "acc"}">${faltaTxt(pr.falta)}${pr.falta < 0 ? ", sin decidir" : ""}</span></div></div><div style="white-space:nowrap">${pruebaBtns(p) || `<span class="muted small">Sin permiso para marcar</span>`}</div></div>`).join("")}</div>` : `<div class="empty">Nadie cumple 90 días en los próximos ${PRUEBA_AVISO} días.</div>`}</div>`;
+}
 const carneEst = f => { if (!f) return {cls: "mute", txt: "Sin cargar"}; const d = Math.round((parseISO(f) - parseISO(today())) / 864e5); return d < 0 ? {cls: "bad", txt: "Vencido el " + fmtD(f), alerta: true} : d <= 30 ? {cls: "warn", txt: "Vence el " + fmtD(f) + (d === 0 ? " (hoy)" : " (en " + d + (d === 1 ? " día)" : " días)")), alerta: true} : {cls: "good", txt: "Vigente hasta " + fmtD(f)}; };
 const CARNES = [["carneSalud", "Carné de salud"], ["carneManipulador", "Carné de manipulador"]];
 const puedeBps = () => S.perfil?.rol === "admin" || !!S.perfil?.permisos?.bps;
@@ -824,6 +864,7 @@ function vResumen() {
       ${niv("personal") ? `<dt>Personal activo</dt><dd>${S.personal.filter(p => estadoPersona(p) === "Activo").length}</dd>` : ""}
     </dl></div>
   </div>
+  ${pruebaCard()}
   ${S.perfil?.rol !== "admin" ? "" : (() => { const nv = sortBy(S.pendientesDrive.filter(x => !x.resuelto), "fecha", -1); const ok = sortBy(S.pendientesDrive.filter(x => x.resuelto && (x.resueltoFecha || x.fecha) >= addDays(today(), -14)), "fecha", -1); if (!nv.length && !ok.length) return "";
     const tbl = (list, btn) => `<div class="tbl-wrap"><table><thead><tr><th>Nombre</th><th>Tipo</th><th>Desde</th><th></th></tr></thead><tbody>${list.map(x => `<tr><td>${esc(x.nombre)}</td><td>${esc(x.tipo)}</td><td>${esc(x.desde)} · ${fmtD(x.fecha)}</td><td class="n">${btn(x)}</td></tr>`).join("")}</tbody></table></div>`;
     return `<div class="card"><h3>Nuevos para pasar a Drive</h3>${nv.length ? `<p class="muted small" style="margin:0 0 8px">Cargaste esto en la app y no estaba en las planillas. Avisale a Claude en el chat y te pregunta dónde va cada uno.</p>${tbl(nv, x => `<button class="b small" data-act="driveOk" data-id="${x.id}" ${adminOnly()}>Ya está en Drive</button>`)}` : `<div class="empty">No hay nada pendiente de pasar a Drive.</div>`}${ok.length ? `<details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">Ya marcados como cargados (${ok.length}) · deshacer</summary>${tbl(ok, x => `<button class="b small" data-act="driveUndo" data-id="${x.id}" ${adminOnly()}>Volver a pendientes</button>`)}</details>` : ""}</div>`; })()}`;
@@ -1675,7 +1716,9 @@ async function descargarPdfBajas() {
 function vPersonal() {
   const e = S.personal.find(p => p.id === ui.editing.per);
   const q = ui.personalQ.toLowerCase();
-  const list = sortBy(S.personal, "nombre").filter(p => {
+  const orden = ui.personalOrden === "nuevos" ? (a, b) => (b.alta || "").localeCompare(a.alta || "") || a.nombre.localeCompare(b.nombre)
+    : ui.personalOrden === "viejos" ? (a, b) => (a.alta || "9999").localeCompare(b.alta || "9999") || a.nombre.localeCompare(b.nombre) : null;
+  const list = (orden ? [...S.personal].sort(orden) : sortBy(S.personal, "nombre")).filter(p => {
     const est = estadoPersona(p);
     if (ui.personalEstado === "activos" && est === "Baja") return false;
     if (ui.personalEstado === "bajas" && est !== "Baja") return false;
@@ -1737,6 +1780,7 @@ function vPersonal() {
     ${priv("sueldos") || priv("cuentas") ? bloque("Sueldo y banco", [...(priv("sueldos") ? [fila("Líquido", p.sueldoLiquido ? pesos(p.sueldoLiquido) : p.laudo ? "Laudo" : ""), fila("Nominal", p.sueldoNominal ? pesos(p.sueldoNominal) : "")] : []),
       ...(priv("cuentas") ? [fila("Banco", ped(p.banco)), fila("Cuenta", ped(p.cuenta))] : [])]) : ""}
     ${bloque("Papeles del restorán", CARNES.map(([k, l]) => { const c = carneEst(p[k]); return fila(l, `<span class="pill ${c.cls}">${c.txt}</span>`); }))}
+    ${tiempoBloque(p)}
     ${p.notas ? bloque("Notas", [`<dd style="grid-column:1/-1">${esc(p.notas)}</dd>`]) : ""}
     </div>
     ${p.id ? `<div class="wide" style="margin-top:14px"><h3 style="margin:0 0 8px">Adelantos</h3>${adelDesgloseHtml(adelDe(p))}
@@ -1760,6 +1804,7 @@ function vPersonal() {
         <input id="perQ" type="search" placeholder="Buscar nombre o cargo" value="${esc(ui.personalQ)}" aria-label="Buscar">
         <select id="perSec" aria-label="Sector"><option value="">Todos los sectores</option>${[...new Set(["Sala","Cocina","Barra","Limpieza","Caja","Administración",...S.personal.map(p => p.sector).filter(Boolean)])].map(x => `<option value="${esc(x)}" ${ui.personalSector === x ? "selected" : ""}>${esc(x === "Sala" ? "Salón" : x)} (${S.personal.filter(p => p.sector === x && (ui.personalEstado === "todos" || (ui.personalEstado === "bajas") === (estadoPersona(p) === "Baja"))).length})</option>`).join("")}${S.personal.some(p => !p.sector) ? `<option value="__sin" ${ui.personalSector === "__sin" ? "selected" : ""}>Sin sector</option>` : ""}</select>
         ${priv("sueldos") ? `<label class="small" style="display:flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" id="perOcultar" ${ui.ocultarSueldos ? "checked" : ""} style="width:auto"> Ocultar sueldos</label>` : ""}
+        <select id="perOrden" aria-label="Ordenar">${[["nombre","Orden: A-Z"],["nuevos","Más nuevos primero"],["viejos","Más viejos primero"]].map(([k,l]) => `<option value="${k}" ${(ui.personalOrden || "nombre") === k ? "selected" : ""}>${l}</option>`).join("")}</select>
         <select id="perEst" aria-label="Estado">${[["activos","Activos"],["bajas","Bajas"],["todos","Todos"]].map(([k,l]) => `<option value="${k}" ${ui.personalEstado === k ? "selected" : ""}>${l}</option>`).join("")}</select>
         <button class="b" type="button" data-act="pdfPer">${ui.pdfAbierto ? "Cerrar PDF" : "Descargar PDF"}</button>
         <button class="b primary" data-act="newPer" ${roOnly()}>Agregar</button></div></div>
@@ -1770,7 +1815,7 @@ function vPersonal() {
       <div class="wide"><div class="small muted" style="margin-bottom:4px">Datos a incluir</div><div class="btns" style="gap:6px 14px">${PDF_CAMPOS.filter(([, , g]) => !g || priv(g)).map(([k, l]) => `<label class="small" style="display:flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" name="c_${k}" ${["nombre","sector","cargo","alta"].includes(k) ? "checked" : ""} style="width:auto"> ${l}</label>`).join("")}</div></div>
       <div class="btns wide"><button class="b primary" type="button" data-act="pdfBajar">Descargar PDF</button><button class="b" type="button" data-act="pdfPer">Cancelar</button></div>
     </form>` : ""}
-    ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Nombre</th><th>Sector</th><th>Alta</th>${priv("sueldos") ? `<th class="n">Sueldo líquido</th>` : ""}<th class="n">Adelantos</th><th>Estado</th></tr></thead><tbody>${list.map(p => { const est = estadoPersona(p); const ad = adelPendDesc(p.nombre); return `<tr class="click" data-act="editPer" data-id="${p.id}"><td>${esc(p.nombre)}<div class="muted small">${esc(p.cargo || "")}</div></td><td>${esc(p.sector || "")}</td><td>${fmtD(p.alta)}</td>${priv("sueldos") ? `<td class="n">${ui.ocultarSueldos ? "•••••" : p.sueldoLiquido ? pesos(p.sueldoLiquido) : p.laudo ? "Laudo" : "—"}</td>` : ""}<td class="n">${ad ? pesos(ad) : "—"}</td><td><span class="pill ${est === "Activo" ? "good" : est === "Baja" ? "bad" : "acc"}">${est}${est === "Baja" ? " " + fmtD(p.baja).slice(0,5) : ""}</span>${p.baja && est !== "Baja" ? ` <span class="pill bad">${p.baja === today() ? "Último día hoy" : "Baja el " + fmtD(p.baja).slice(0,5)}</span>` : ""}${est !== "Baja" ? CARNES.map(([k, l]) => { const c = carneEst(p[k]); return c.alerta ? ` <span class="pill ${c.cls}" title="${esc(l + ": " + c.txt)}">${c.cls === "bad" ? "Carné vencido" : "Carné por vencer"}</span>` : ""; }).join("") : ""}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">No hay personas que coincidan.</div>`}
+    ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Nombre</th><th>Sector</th><th>Alta</th>${priv("sueldos") ? `<th class="n">Sueldo líquido</th>` : ""}<th class="n">Adelantos</th><th>Estado</th></tr></thead><tbody>${list.map(p => { const est = estadoPersona(p); const ad = adelPendDesc(p.nombre); return `<tr class="click" data-act="editPer" data-id="${p.id}"><td>${esc(p.nombre)}<div class="muted small">${esc(p.cargo || "")}</div></td><td>${esc(p.sector || "")}</td><td>${fmtD(p.alta)}${p.alta ? `<div class="muted small">${esc(antigTxt(p.alta, p.baja && p.baja < today() ? p.baja : null))}</div>` : ""}</td>${priv("sueldos") ? `<td class="n">${ui.ocultarSueldos ? "•••••" : p.sueldoLiquido ? pesos(p.sueldoLiquido) : p.laudo ? "Laudo" : "—"}</td>` : ""}<td class="n">${ad ? pesos(ad) : "—"}</td><td><span class="pill ${est === "Activo" ? "good" : est === "Baja" ? "bad" : "acc"}">${est}${est === "Baja" ? " " + fmtD(p.baja).slice(0,5) : ""}</span>${p.baja && est !== "Baja" ? ` <span class="pill bad">${p.baja === today() ? "Último día hoy" : "Baja el " + fmtD(p.baja).slice(0,5)}</span>` : ""}${est !== "Baja" ? CARNES.map(([k, l]) => { const c = carneEst(p[k]); return c.alerta ? ` <span class="pill ${c.cls}" title="${esc(l + ": " + c.txt)}">${c.cls === "bad" ? "Carné vencido" : "Carné por vencer"}</span>` : ""; }).join("") : ""}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">No hay personas que coincidan.</div>`}
   </div>`;
 }
 
@@ -2572,6 +2617,10 @@ document.addEventListener("click", async ev => {
     case "abrirBaja": ui.bajaAbierta = ui.editing.per; render(); $("#bj_mot")?.focus(); break;
     case "cerrarBaja": ui.bajaAbierta = null; render(); break;
     case "bpsOk": marcarBps(id, el.dataset.tipo); break;
+    case "pruebaSi": marcarPrueba(id, "Queda"); break;
+    case "pruebaNo": marcarPrueba(id, "No queda"); break;
+    case "pruebaUndo": marcarPrueba(id, null); break;
+    case "pruebaFicha": ev.preventDefault?.(); tab = "personal"; ui.editing = {per: id}; ui.perEditar = false; ui.bajaAbierta = null; render(); window.scrollTo(0, 0); break;
     case "bajasFil": ui.bajasFil = id; ui.pagarBaja = ui.despagarBaja = null; render(); break;
     case "firmaCasilla": case "pagoCasilla": break;
     case "pagoBajaNo": ui.pagarBaja = ui.despagarBaja = null; render(); break;
@@ -2828,6 +2877,7 @@ document.addEventListener("change", async ev => {
   else if (t.id === "cfOrigen") { ui.cfOrigen = t.value; render(); }
   else if (t.name === "mpOrig") { ui.mpOrig = t.value; render(); }
   else if (t.id === "perEst") { ui.personalEstado = t.value; render(); }
+  else if (t.id === "perOrden") { ui.personalOrden = t.value; render(); }
   else if (t.id === "perSec") { ui.personalSector = t.value; render(); }
   else if (t.id === "perOcultar") { ui.ocultarSueldos = t.checked; render(); }
   else if (t.dataset.pago) { const per = S.personal.find(x => x.id === t.dataset.pago); if (!per) return; ui.pagarBaja = ui.despagarBaja = null; if (liqPagada(per)) { if (!t.checked) ui.despagarBaja = per.id; } else if (t.checked) ui.pagarBaja = per.id; render(); if (ui.pagarBaja) $("#fPagoBaja select")?.focus(); }
