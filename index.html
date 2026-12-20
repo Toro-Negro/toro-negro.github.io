@@ -780,9 +780,17 @@ const pruebaBtns = (p, deshacer) => niv("personal") < 3 ? "" : p.prueba90
   ? (deshacer ? ` <button class="b small" type="button" data-act="pruebaUndo" data-id="${p.id}">Deshacer</button>` : "")
   : `<button class="b small primary" type="button" data-act="pruebaSi" data-id="${p.id}">Queda</button> <button class="b small" type="button" data-act="pruebaNo" data-id="${p.id}">No queda</button>`;
 /* recuadro "Tiempo en la empresa" de la ficha: verde hasta 60 días, amarillo 61 a 75, rojo 76 o más; gris si ya se marcó Queda */
+const tiempoColor = (p, d) => p.prueba90 === "Queda" || estadoPersona(p) === "Baja" ? "mute" : d <= 60 ? "good" : d <= 75 ? "warn" : "bad";
+/* celda "Días en la empresa" de la lista de Personal */
+function diasCelda(p) {
+  const pr = prueba(p); if (!pr) return "—";
+  if (!pr.empezo) return `<span class="pill mute">Empieza ${fmtD(p.alta).slice(0, 5)}</span><div class="muted small">desde ${fmtD(p.alta)}</div>`;
+  const c = tiempoColor(p, pr.lleva);
+  return `<span class="pill ${c}" style="font-size:12.5px">${pr.lleva} ${pr.lleva === 1 ? "día" : "días"}</span>${p.prueba90 === "Queda" ? ` <span class="muted small">Queda</span>` : p.prueba90 === "No queda" ? ` <span class="pill bad">No queda</span>` : ""}<div class="muted small">desde ${fmtD(p.alta)}</div>`;
+}
 function tiempoBloque(p) {
   const pr = prueba(p); if (!pr || !pr.empezo) return "";
-  const d = pr.lleva, c = p.prueba90 === "Queda" ? "mute" : d <= 60 ? "good" : d <= 75 ? "warn" : "bad", tramo = d <= 60 ? "Hasta 60 días" : d <= 75 ? "Entre 61 y 75 días" : "76 días o más";
+  const d = pr.lleva, c = tiempoColor(p, d), tramo = d <= 60 ? "Hasta 60 días" : d <= 75 ? "Entre 61 y 75 días" : "76 días o más";
   const bg = c === "mute" ? "var(--surface-2)" : `var(--${c}-soft)`, fg = c === "mute" ? "var(--muted)" : `var(--${c})`;
   const f = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
   return `<section class="bloque" style="background:${bg};border-color:${fg}"><h3>Tiempo en la empresa</h3>
@@ -1815,7 +1823,7 @@ function vPersonal() {
       <div class="wide"><div class="small muted" style="margin-bottom:4px">Datos a incluir</div><div class="btns" style="gap:6px 14px">${PDF_CAMPOS.filter(([, , g]) => !g || priv(g)).map(([k, l]) => `<label class="small" style="display:flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" name="c_${k}" ${["nombre","sector","cargo","alta"].includes(k) ? "checked" : ""} style="width:auto"> ${l}</label>`).join("")}</div></div>
       <div class="btns wide"><button class="b primary" type="button" data-act="pdfBajar">Descargar PDF</button><button class="b" type="button" data-act="pdfPer">Cancelar</button></div>
     </form>` : ""}
-    ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Nombre</th><th>Sector</th><th>Alta</th>${priv("sueldos") ? `<th class="n">Sueldo líquido</th>` : ""}<th class="n">Adelantos</th><th>Estado</th></tr></thead><tbody>${list.map(p => { const est = estadoPersona(p); const ad = adelPendDesc(p.nombre); return `<tr class="click" data-act="editPer" data-id="${p.id}"><td>${esc(p.nombre)}<div class="muted small">${esc(p.cargo || "")}</div></td><td>${esc(p.sector || "")}</td><td>${fmtD(p.alta)}${p.alta ? `<div class="muted small">${esc(antigTxt(p.alta, p.baja && p.baja < today() ? p.baja : null))}</div>` : ""}</td>${priv("sueldos") ? `<td class="n">${ui.ocultarSueldos ? "•••••" : p.sueldoLiquido ? pesos(p.sueldoLiquido) : p.laudo ? "Laudo" : "—"}</td>` : ""}<td class="n">${ad ? pesos(ad) : "—"}</td><td><span class="pill ${est === "Activo" ? "good" : est === "Baja" ? "bad" : "acc"}">${est}${est === "Baja" ? " " + fmtD(p.baja).slice(0,5) : ""}</span>${p.baja && est !== "Baja" ? ` <span class="pill bad">${p.baja === today() ? "Último día hoy" : "Baja el " + fmtD(p.baja).slice(0,5)}</span>` : ""}${est !== "Baja" ? CARNES.map(([k, l]) => { const c = carneEst(p[k]); return c.alerta ? ` <span class="pill ${c.cls}" title="${esc(l + ": " + c.txt)}">${c.cls === "bad" ? "Carné vencido" : "Carné por vencer"}</span>` : ""; }).join("") : ""}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">No hay personas que coincidan.</div>`}
+    ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Nombre</th><th>Sector</th><th><button type="button" class="b small" data-act="perOrdenTh" title="Tocá para ordenar: más viejos, más nuevos, A-Z" style="padding:2px 8px;font:inherit;text-transform:inherit;letter-spacing:inherit;white-space:normal;text-align:left">Días en la empresa ${ui.personalOrden === "viejos" ? "▼" : ui.personalOrden === "nuevos" ? "▲" : "↕"}</button></th>${priv("sueldos") ? `<th class="n">Sueldo líquido</th>` : ""}<th class="n">Adelantos</th><th>Estado</th></tr></thead><tbody>${list.map(p => { const est = estadoPersona(p); const ad = adelPendDesc(p.nombre); return `<tr class="click" data-act="editPer" data-id="${p.id}"><td>${esc(p.nombre)}<div class="muted small">${esc(p.cargo || "")}</div></td><td>${esc(p.sector || "")}</td><td>${diasCelda(p)}</td>${priv("sueldos") ? `<td class="n">${ui.ocultarSueldos ? "•••••" : p.sueldoLiquido ? pesos(p.sueldoLiquido) : p.laudo ? "Laudo" : "—"}</td>` : ""}<td class="n">${ad ? pesos(ad) : "—"}</td><td><span class="pill ${est === "Activo" ? "good" : est === "Baja" ? "bad" : "acc"}">${est}${est === "Baja" ? " " + fmtD(p.baja).slice(0,5) : ""}</span>${p.baja && est !== "Baja" ? ` <span class="pill bad">${p.baja === today() ? "Último día hoy" : "Baja el " + fmtD(p.baja).slice(0,5)}</span>` : ""}${est !== "Baja" ? CARNES.map(([k, l]) => { const c = carneEst(p[k]); return c.alerta ? ` <span class="pill ${c.cls}" title="${esc(l + ": " + c.txt)}">${c.cls === "bad" ? "Carné vencido" : "Carné por vencer"}</span>` : ""; }).join("") : ""}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">No hay personas que coincidan.</div>`}
   </div>`;
 }
 
@@ -2618,6 +2626,7 @@ document.addEventListener("click", async ev => {
     case "cerrarBaja": ui.bajaAbierta = null; render(); break;
     case "bpsOk": marcarBps(id, el.dataset.tipo); break;
     case "pruebaSi": marcarPrueba(id, "Queda"); break;
+    case "perOrdenTh": ui.personalOrden = ui.personalOrden === "viejos" ? "nuevos" : ui.personalOrden === "nuevos" ? "nombre" : "viejos"; render(); break;
     case "pruebaNo": marcarPrueba(id, "No queda"); break;
     case "pruebaUndo": marcarPrueba(id, null); break;
     case "pruebaFicha": ev.preventDefault?.(); tab = "personal"; ui.editing = {per: id}; ui.perEditar = false; ui.bajaAbierta = null; render(); window.scrollTo(0, 0); break;
