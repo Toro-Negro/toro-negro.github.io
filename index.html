@@ -1417,6 +1417,13 @@ function comprobantePago(id) {
     archivo: `comprobante_pago_${fecha}_${archNom(p.proveedor)}`
   });
 }
+/* renglones de pesos y dólares del comprobante: si hay dólares, se pasan a pesos con la cotización guardada en el movimiento (o la de Ajustes) y se suma todo en "Total en pesos" */
+function detalleMonedas(p, u, cot) {
+  const sin00 = t => t.replace(/,00$/, "");
+  if (!u) return [["Total en pesos", p ? pesos(p) : ""]];
+  const c = +cot || S.cfg.cotizacion;
+  return [["Pesos uruguayos", p ? pesos(p) : ""], ["Dólares", `${sin00(usd(u))} (a $ ${nf0.format(c)} = ${pesos(u * c)})`], ["Total en pesos", pesos(p + u * c)]];
+}
 /* comprobante de una entrada o salida de Retiros de caja (pesos y/o dólares) */
 function comprobanteCF(id) {
   const x = S.cajaFuerte.find(m => m.id === id); if (!x) return;
@@ -1433,7 +1440,7 @@ function comprobanteCF(id) {
     monto: imp[0][1], moneda: imp[0][0], importes: imp, fecha,
     prefijo: ent ? "Recibí de la caja del restorán" : undefined,
     porque: ent ? "para Retiros de caja" : "de Retiros de caja", concepto: mot,
-    detalle: [["Movimiento", ent ? "Entrada a Retiros de caja" : "Salida de Retiros de caja" + (cfPend(x) ? " (pendiente, reservada)" : "")], ["Total en pesos", x.pesos ? pesos(+x.pesos).replace(/,00$/, "") : ""], ["Total en dólares", x.dolares ? usd(+x.dolares).replace(/,00$/, "") : ""]],
+    detalle: [["Movimiento", ent ? "Entrada a Retiros de caja" : "Salida de Retiros de caja" + (cfPend(x) ? " (pendiente, reservada)" : "")], ...detalleMonedas(+x.pesos || 0, +x.dolares || 0, x.cotizacion)],
     aclaracion: true,
     ...(ent ? {recibe: admin, recibeLbl: "Recibe", firmaIzq: "Firma de quien entrega la plata", conCI: false}
             : {recibe: quien ? quien + (per?.cargo ? " · " + per.cargo : "") : "________________________________", firmaIzq: "Firma de quien recibe la plata", conCI: true, ci}),
@@ -1455,7 +1462,7 @@ function comprobanteMov(id) {
     monto: imp[0][1], moneda: imp[0][0], importes: imp, fecha,
     prefijo: ent ? "Recibí de " + (quien || "los dueños (Fernando / Richard)") : undefined,
     porque: movCuenta(x) === CF ? (ent ? "para la Plata de caja fuerte" : "de la Plata de caja fuerte") : ent ? "para el Fondo de dueños" : "del Fondo de dueños", concepto: mot,
-    detalle: [["Movimiento", movCuenta(x) === CF ? (ent ? "Entrada a la Plata de caja fuerte" : "Salida de la Plata de caja fuerte" + (pend ? " (pendiente, reservada)" : "")) : ent ? "Entrada al Fondo de dueños" : "Salida del Fondo de dueños" + (pend ? " (pendiente, reservada)" : "")], ["Total en pesos", i.p ? pesos(i.p).replace(/,00$/, "") : ""], ["Total en dólares", i.u ? usd(i.u).replace(/,00$/, "") : ""]],
+    detalle: [["Movimiento", movCuenta(x) === CF ? (ent ? "Entrada a la Plata de caja fuerte" : "Salida de la Plata de caja fuerte" + (pend ? " (pendiente, reservada)" : "")) : ent ? "Entrada al Fondo de dueños" : "Salida del Fondo de dueños" + (pend ? " (pendiente, reservada)" : "")], ...detalleMonedas(i.p, i.u, x.cotizacion)],
     aclaracion: true,
     ...(ent ? {recibe: admin, recibeLbl: "Recibe", firmaIzq: "Firma de quien entrega la plata", conCI: false}
             : {recibe: quien ? quien + (per?.cargo ? " · " + per.cargo : "") : "________________________________", firmaIzq: "Firma de quien recibe la plata", conCI: true, ci}),
