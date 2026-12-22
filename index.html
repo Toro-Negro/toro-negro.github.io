@@ -2416,6 +2416,18 @@ function ccFichaHtml(v) {
     ${pOrd.length ? tabla(pOrd.map(c => fila(c, true)).join("")) : `<div class="empty">No hay facturas pendientes cargadas.</div>`}
     ${hOrd.length ? `<div class="small" style="margin:10px 0 4px"><strong>Ya pagadas (${hOrd.length})</strong></div>${tabla(hOrd.map(c => fila(c, false)).join(""), "cc-pagadas")}` : ""}`;
 }
+/* historial de pagos hechos a un proveedor: cada pago con su transferencia (referencia), de dónde salió y las facturas que canceló */
+function provPagosHechosHtml(v) {
+  const hechos = pagosDeProv(v).filter(p => p.estado === "Pagado").sort((a, b) => (b.fechaPago || "") < (a.fechaPago || "") ? -1 : (b.fechaPago || "") > (a.fechaPago || "") ? 1 : 0);
+  const tot = {}; hechos.forEach(p => { const m = p.moneda === "US$" ? "US$" : "$"; tot[m] = (tot[m] || 0) + (Number(p.monto) || 0); });
+  const totTxt = Object.entries(tot).map(([m, x]) => money(Math.round(x * 100) / 100, m)).join(" + ");
+  const facts = p => { const l = ccDeLinea(p.id);
+    if (!l.length) return `<div class="small">${esc(p.concepto || "")}</div><div class="muted small">Pago viejo, sin facturas asociadas</div>`;
+    return `<div class="small">${l.map(c => `<div>${ccSig(c) < 0 ? "− " : ""}${esc(ccNum(c))}${c.fecha ? ` <span class="muted">del ${fmtD(c.fecha)}</span>` : ""} · ${money(c.monto, c.moneda)}</div>`).join("")}</div>`; };
+  const fila = p => `<tr class="click" data-act="goPago" data-id="${esc(p.id)}"><td style="white-space:nowrap">${p.fechaPago ? fmtD(p.fechaPago) : "Sin fecha"}<div style="margin-top:4px"><strong>${money(p.monto, p.moneda)}</strong></div></td><td>${p.referencia ? `<strong>${esc(p.referencia)}</strong>` : `<span class="muted">Sin referencia</span>`}${p.pagadoDesde || p.comprobanteArchivo ? `<div class="muted small">${esc([p.pagadoDesde, p.comprobanteArchivo ? "Con comprobante" : ""].filter(Boolean).join(" · "))}</div>` : ""}<div style="margin-top:6px">${facts(p)}</div></td></tr>`;
+  return `<h3 style="margin:14px 0 6px">Pagos hechos (${hechos.length})${totTxt ? ` <span class="pill good">Total ${totTxt}</span>` : ""}</h3>
+    ${hechos.length ? `<p class="muted small" style="margin:0 0 6px">Cada pago con su transferencia y las facturas que pagó. Tocá un pago para abrirlo.</p><div class="tbl-wrap" data-ult7="prov-hechos"><table><thead><tr><th>Pagado</th><th>Transferencia y facturas</th></tr></thead><tbody>${hechos.map(fila).join("")}</tbody></table></div>` : `<div class="empty">Todavía no hay pagos hechos.</div>`}`;
+}
 function ccFormHtml(v) {
   const c = ui.ccForm.id ? ccTodos().find(x => x.id === ui.ccForm.id) || {} : {tipo: ui.ccForm.tipo || "Factura", fecha: today(), moneda: pagosDeProv(v).find(p => p.estado !== "Pagado")?.moneda || "$"};
   const tipo = c.tipo || "Factura", facts = ccDeProv(v).filter(f => f.tipo === "Factura" && f.id !== c.id);
@@ -2479,8 +2491,9 @@ function vProveedores() {
     ${v.notas ? bloque("Notas", [`<dd style="grid-column:1/-1" class="provCta">${esc(v.notas)}</dd>`]) : ""}
     </div>
     ${ccFichaHtml(v)}
-    <h3 style="margin:14px 0 6px">Pagos (${pend.length} ${pend.length === 1 ? "pendiente" : "pendientes"} de ${pg.length})</h3>
-    ${pg.length ? `<div class="tbl-wrap" data-ult7="prov-pagos"><table><thead><tr><th>Vence</th><th>Concepto</th><th class="n">Monto</th><th>Estado</th></tr></thead><tbody>${pg.map(p => `<tr class="click" data-act="goPago" data-id="${esc(p.id)}"><td>${p.vencimiento ? (p.estado !== "Pagado" ? vencPill(p.vencimiento) : fmtD(p.vencimiento)) : "Sin fecha"}</td><td>${esc(corto(p.concepto || "", 60))}</td><td class="n">${p.monto == null ? "a definir" : money(p.monto, p.moneda)}</td><td>${p.estado === "Pagado" ? `<span class="pill good">Pagado</span>${p.fechaPago ? " " + fmtD(p.fechaPago) : ""}` : "Pendiente"}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No tiene pagos cargados.</div>`}
+    <h3 style="margin:14px 0 6px">Pagos pendientes (${pend.length})</h3>
+    ${pend.length ? `<div class="tbl-wrap" data-ult7="prov-pagos"><table><thead><tr><th>Vence</th><th>Concepto</th><th class="n">Monto</th></tr></thead><tbody>${pend.map(p => `<tr class="click" data-act="goPago" data-id="${esc(p.id)}"><td>${p.vencimiento ? vencPill(p.vencimiento) : "Sin fecha"}</td><td>${esc(corto(p.concepto || "", 60))}</td><td class="n">${p.monto == null ? "a definir" : money(p.monto, p.moneda)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No tiene pagos pendientes.</div>`}
+    ${provPagosHechosHtml(v)}
     </div>`; };
   return `
   ${e ? (ui.provSel === "nuevo" || ui.provEditar ? form(e) : ver(e)) : ""}
