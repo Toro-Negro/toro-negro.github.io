@@ -1839,7 +1839,7 @@ async function descargarPdfStats() {
 
 function vPersonal() {
   const e = S.personal.find(p => p.id === ui.editing.per);
-  const q = ui.personalQ.toLowerCase();
+  const q = sinTilde(ui.personalQ).trim();
   const orden = ui.personalOrden === "nuevos" ? (a, b) => (b.alta || "").localeCompare(a.alta || "") || a.nombre.localeCompare(b.nombre)
     : ui.personalOrden === "viejos" ? (a, b) => (a.alta || "9999").localeCompare(b.alta || "9999") || a.nombre.localeCompare(b.nombre) : null;
   const list = (orden ? [...S.personal].sort(orden) : sortBy(S.personal, "nombre")).filter(p => {
@@ -1847,7 +1847,7 @@ function vPersonal() {
     if (ui.personalEstado === "activos" && est === "Baja") return false;
     if (ui.personalEstado === "bajas" && est !== "Baja") return false;
     if (ui.personalSector && (ui.personalSector === "__sin" ? !!p.sector : p.sector !== ui.personalSector)) return false;
-    return !q || [p.nombre, p.cargo, p.sector].join(" ").toLowerCase().includes(q);
+    return !q || sinTilde([p.nombre, p.cargo, p.sector].join(" ")).includes(q);
   });
   const n = S.personal.filter(p => estadoPersona(p) !== "Baja").length;
   const form = p => `<div class="card">${p.id ? `<h3>Ficha de ${esc(p.nombre)}</h3>` : `<button type="button" class="plegable" data-act="cancelPer" aria-expanded="true"><h3 style="margin:0">Nueva persona</h3><span class="muted">▾</span></button>`}
