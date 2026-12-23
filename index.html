@@ -807,6 +807,21 @@ function pruebaCard() {
   return `<div class="card"><h3>Cumplen 90 días</h3><p class="muted small" style="margin:0 0 8px">Quienes cumplen 90 días de trabajo en los próximos ${PRUEBA_AVISO} días, contando desde la fecha de ingreso.</p>
     ${l.length ? `<div class="pruebaLista" style="margin-top:8px">${l.map(({p, pr}) => `<div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:9px 0;border-top:1px solid var(--line)"><div style="flex:1 1 200px;min-width:0"><a href="#" class="lnk" data-act="pruebaFicha" data-id="${p.id}">${esc(p.nombre)}</a><div class="muted small">${esc([p.sector === "Sala" ? "Salón" : p.sector, p.cargo].filter(Boolean).join(" · "))}</div></div><div style="flex:1 1 200px" class="small">Ingreso ${fmtD(p.alta)} · cumple 90 el <strong>${fmtD(pr.dia90)}</strong></div><div><span class="pill ${tiempoColor(p, pr.lleva)}">${diasTxt(pr.lleva)}</span> <span class="pill ${pr.falta <= 3 ? "warn" : "acc"}">${faltaTxt(pr.falta)}</span></div></div>`).join("")}</div>` : `<div class="empty">Nadie cumple 90 días en los próximos ${PRUEBA_AVISO} días.</div>`}</div>`;
 }
+/* cumpleaños: solo personas activas con fecha de nacimiento (dato privado, grupo "documentos"); "Esta semana" = los próximos 7 días */
+const CUMPLE_AVISO = 7;
+const proxCumple = nac => { const hoy = today(), [, m, d] = nac.split("-").map(Number); const en = y => { const f = new Date(y, m - 1, d); if (f.getMonth() !== m - 1) f.setDate(0); return iso(f); }; const y = +hoy.slice(0, 4); const c = en(y); return c >= hoy ? c : en(y + 1); };
+const cumplePend = () => S.personal.filter(p => estadoPersona(p) === "Activo" && p.nacimiento).map(p => { const dia = proxCumple(p.nacimiento); return {p, dia, falta: difDias(today(), dia), edad: +dia.slice(0, 4) - +p.nacimiento.slice(0, 4)}; })
+  .filter(x => x.falta <= CUMPLE_AVISO).sort((a, b) => a.falta - b.falta || a.p.nombre.localeCompare(b.p.nombre));
+const DIAS_SEM = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+function cumpleCard() {
+  if (!niv("personal") || !priv("documentos")) return "";
+  const l = cumplePend(), hoy = l.filter(x => !x.falta), sem = l.filter(x => x.falta);
+  const fila = ({p, dia, falta, edad}) => `<div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:9px 0;border-top:1px solid var(--line)"><div style="flex:1 1 200px;min-width:0"><a href="#" class="lnk" data-act="pruebaFicha" data-id="${p.id}">${esc(p.nombre)}</a><div class="muted small">${esc([p.sector === "Sala" ? "Salón" : p.sector, p.cargo].filter(Boolean).join(" · "))}</div></div><div style="flex:1 1 200px" class="small">${falta ? DIAS_SEM[parseISO(dia).getDay()] + " " + fmtD(dia).slice(0, 5) : "Hoy " + fmtD(dia).slice(0, 5)} · cumple <strong>${edad} años</strong></div><div><span class="pill ${falta ? (falta === 1 ? "warn" : "acc") : "good"}">${falta ? (falta === 1 ? "mañana" : "en " + falta + " días") : "hoy 🎂"}</span></div></div>`;
+  const tit = t => `<div class="small" style="font-weight:600;margin:12px 0 2px">${t}</div>`;
+  return `<div class="card"><h3>Cumpleaños</h3><p class="muted small" style="margin:0 0 8px">Personal activo que cumple años hoy o en los próximos ${CUMPLE_AVISO} días.</p>
+    ${tit("Hoy")}${hoy.length ? hoy.map(fila).join("") : `<div class="empty">Hoy no cumple nadie.</div>`}
+    ${tit("Esta semana")}${sem.length ? sem.map(fila).join("") : `<div class="empty">Nadie cumple en los próximos ${CUMPLE_AVISO} días.</div>`}</div>`;
+}
 const carneEst = f => { if (!f) return {cls: "mute", txt: "Sin cargar"}; const d = Math.round((parseISO(f) - parseISO(today())) / 864e5); return d < 0 ? {cls: "bad", txt: "Vencido el " + fmtD(f), alerta: true} : d <= 30 ? {cls: "warn", txt: "Vence el " + fmtD(f) + (d === 0 ? " (hoy)" : " (en " + d + (d === 1 ? " día)" : " días)")), alerta: true} : {cls: "good", txt: "Vigente hasta " + fmtD(f)}; };
 const CARNES = [["carneSalud", "Carné de salud"], ["carneManipulador", "Carné de manipulador"]];
 const puedeBps = () => S.perfil?.rol === "admin" || !!S.perfil?.permisos?.bps;
@@ -867,6 +882,7 @@ function vResumen() {
       ${niv("personal") ? `<dt>Personal activo</dt><dd>${S.personal.filter(p => estadoPersona(p) === "Activo").length}</dd>` : ""}
     </dl></div>
   </div>
+  ${cumpleCard()}
   ${pruebaCard()}
   ${S.perfil?.rol !== "admin" ? "" : (() => { const nv = sortBy(S.pendientesDrive.filter(x => !x.resuelto), "fecha", -1); const ok = sortBy(S.pendientesDrive.filter(x => x.resuelto && (x.resueltoFecha || x.fecha) >= addDays(today(), -14)), "fecha", -1); if (!nv.length && !ok.length) return "";
     const tbl = (list, btn) => `<div class="tbl-wrap"><table><thead><tr><th>Nombre</th><th>Tipo</th><th>Desde</th><th></th></tr></thead><tbody>${list.map(x => `<tr><td>${esc(x.nombre)}</td><td>${esc(x.tipo)}</td><td>${esc(x.desde)} · ${fmtD(x.fecha)}</td><td class="n">${btn(x)}</td></tr>`).join("")}</tbody></table></div>`;
