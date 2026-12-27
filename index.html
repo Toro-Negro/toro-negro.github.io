@@ -96,6 +96,14 @@ tr.click:hover td{background:var(--surface-2)}
 .muted{color:var(--muted)}
 .small{font-size:12px}
 .pos{color:var(--good)} .neg{color:var(--bad)}
+.pcAcc{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)}.pcAcc strong{font-size:18px;margin-left:auto;white-space:nowrap}
+.pcMov{padding:2px 0}.pcLink{background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}.pcLink:hover span:last-child{text-decoration:underline}
+.pcTiles{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.pcCalT{font-family:Cinzel,serif;font-weight:600;margin:14px 0 6px}
+.pcCal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}.pcCh{text-align:center;color:var(--muted);font-size:12px}
+.pcCd{background:var(--surface-2);border-radius:6px;min-height:64px;padding:4px 5px;font-size:11.5px;line-height:1.35;overflow:hidden}.pcCd.vacio{background:none}.pcCd.fuera{opacity:.45}.pcCd.hoy{outline:2px solid var(--accent)}
+.pcN{text-align:right;color:var(--muted)}.pcS{font-weight:700;margin-top:2px}
+@media (max-width:700px){.pcCalCard{display:none}}
 .empty{color:var(--muted);padding:12px 0}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between}
 .toolbar input,.toolbar select{width:auto;min-width:0;flex:1 1 160px;max-width:260px}
@@ -194,14 +202,14 @@ let toastT;
 const toast = msg => { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2200); };
 
 /* ---------- estado ---------- */
-const COLS = ["personal","personalPrivado","movimientos","adelantos","cajaFuerte","arqueos","propinas","semanasPropina","propinasEfectivo","pagos","pendientesDrive","temas","temasNovedades","cobros","liquidaciones","proveedores","comprobantesProveedor","diasLibres"];
+const COLS = ["personal","personalPrivado","movimientos","adelantos","cajaFuerte","arqueos","propinas","semanasPropina","propinasEfectivo","pagos","pendientesDrive","temas","temasNovedades","cobros","liquidaciones","proveedores","comprobantesProveedor","diasLibres","plataCuenta"];
 const S = {cfg: {cotizacion: 41, diasAcreditacion: 15}, ready: {}, canWrite: true};
 COLS.forEach(c => S[c] = []);
 let db = null, dl = true;
 let tab = "resumen";
-const ui = {editing: {}, ccSel: {}, ccModo: {}, ccMonto: {}, ccAprox: {}, pgFecha: {}, pgRef: {}, pgArch: {}, sistemaFil: "faltan", ccForm: null, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resGrupos: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, libPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalOrden: "nombre", personalSector: "", ocultarSueldos: true, adelMesTodos: new Set(), adelMesEst: {}, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, pagarBaja: null, despagarBaja: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true, mpAbierto: null, mpPer: "todo", mpDesde: "", mpHasta: "", ult7: new Set(), perStats: false};
+const ui = {editing: {}, ccSel: {}, ccModo: {}, ccMonto: {}, ccAprox: {}, pgFecha: {}, pgRef: {}, pgArch: {}, sistemaFil: "faltan", ccForm: null, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resGrupos: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, libPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalOrden: "nombre", personalSector: "", ocultarSueldos: true, adelMesTodos: new Set(), adelMesEst: {}, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, pagarBaja: null, despagarBaja: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true, mpAbierto: null, mpPer: "todo", mpDesde: "", mpHasta: "", ult7: new Set(), perStats: false, pcEdit: null};
 
-const TABS = [["resumen","Resumen"],["cfuerte","Plata de caja fuerte"],["adelantos","Adelantos"],["libres","Horas extra y días libres"],["propinas","Propinas"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["proveedores","Proveedores"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
+const TABS = [["resumen","Resumen"],["cfuerte","Plata de caja fuerte"],["adelantos","Adelantos"],["libres","Horas extra y días libres"],["propinas","Propinas"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["proveedores","Proveedores"],["cuenta","Plata en cuenta"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
 
 /* ---------- cálculos ---------- */
 const enPesos = (monto, moneda, cot) => moneda === "US$" ? (monto || 0) * (cot || S.cfg.cotizacion) : (monto || 0);
@@ -693,7 +701,7 @@ addEventListener("resize", flechasTabs);
 function render() {
   renderTabs();
   if (tab === "caja" || tab === "fuerte") tab = "cfuerte";
-  const views = {resumen: vResumen, cfuerte: vCF, adelantos: vAdelantos, libres: vLibres, propinas: vPropinas, personal: vPersonal, bajas: vBajas, pagos: vPagos, proveedores: vProveedores, cobros: vCobros, temas: vTemas, ajustes: vAjustes, usuarios: vUsuarios};
+  const views = {resumen: vResumen, cfuerte: vCF, adelantos: vAdelantos, libres: vLibres, propinas: vPropinas, personal: vPersonal, bajas: vBajas, pagos: vPagos, proveedores: vProveedores, cuenta: vCuenta, cobros: vCobros, temas: vTemas, ajustes: vAjustes, usuarios: vUsuarios};
   if (!S.perfil) return;
   const active = document.activeElement; const keepId = active && active.id;
   $("#main").innerHTML = views[tab]();
@@ -752,7 +760,7 @@ const bancoSelect = (attrs, val) => { const v = String(val || "").trim(), m = ba
   return `<select ${attrs}><option value="">Elegí el banco…</option>${v && !m ? `<option value="${esc(v)}" selected>${esc(v)} (como estaba cargado)</option>` : ""}${BANCOS.map(([b]) => b === m ? `<option value="${esc(v)}" selected>${esc(b)}</option>` : `<option value="${esc(b)}">${esc(b)}</option>`).join("")}</select>${v && m && v !== m ? `<span class="muted small">Cargado antes como: ${esc(v)}</span>` : ""}`; };
 const CATS = ["Aporte de socio","Retiro de caja del restorán","Venta","Jornal","Sueldo","Propina","Proveedor","Compra","Ajuste","Otro"];
 const NIV = {no: 0, ver: 1, cargar: 2, editar: 3};
-const SECS = [["resumen","Resumen"],["caja","Plata de caja fuerte"],["fuerte","Plata de caja fuerte (permiso viejo de Retiros de caja)"],["adelantos","Adelantos"],["libres","Horas extra y días libres"],["propinas","Propinas"],["personal","Personal y Bajas"],["pagos","Pagos y vencimientos"],["cobros","Cobros"],["temas","Temas internos"]];
+const SECS = [["resumen","Resumen"],["caja","Plata de caja fuerte"],["fuerte","Plata de caja fuerte (permiso viejo de Retiros de caja)"],["adelantos","Adelantos"],["libres","Horas extra y días libres"],["propinas","Propinas"],["personal","Personal y Bajas"],["pagos","Pagos y vencimientos"],["cuenta","Plata en cuenta"],["cobros","Cobros"],["temas","Temas internos"]];
 const PRIV = [["sueldos","Sueldos (y liquidaciones en Bajas)"],["documentos","Documento, teléfono y nacimiento"],["cuentas","Cuenta bancaria"],["contacto","Email, domicilio y contacto de emergencia"]];
 function nivelDe(perfil, sec) {
   if (!perfil) return 0;
@@ -1239,6 +1247,95 @@ function libFichaHtml(p) {
     ${pend.length ? `<div class="tbl-wrap"><table><thead><tr><th>Dado el</th><th>Pendiente: ${esc(libTot(pend))}</th></tr></thead><tbody>${pend.map(x => libFilaPend(x, false, 0)).join("")}</tbody></table></div>` : `<div class="muted small">No tiene horas ni días pendientes.</div>`}
     ${tom.length ? `<div class="muted small" style="margin:8px 0 4px">Ya tomados: ${esc(libTot(tom))}</div>${libTomadosTbl(tom, false, 0, "")}` : ""}
     <div class="btns" style="margin-top:6px">${puede >= 2 && estadoPersona(p) !== "Baja" ? `<button class="b small" type="button" data-act="anotarLib" data-id="${p.id}">+ Anotar horas/días</button>` : ""}<button class="b small" type="button" data-act="irLib">Ver en la pestaña →</button></div></div>`;
+}
+
+/* ---------- Plata en cuenta (27/12/2026) ----------
+   Saldo del banco (tipo "Saldo", el último por moneda manda), lo que entra (OCA, etc.) y lo que sale, por fecha.
+   El saldo cargado ya incluye lo de su día: la proyección suma solo lo de los días siguientes. Es aproximado. */
+const PC_TIPOS = [["Entra", "Entrada"], ["Sale", "Salida"], ["Saldo", "Saldo del banco"]];
+const PC_ORIGEN = ["A mano", "OCA", "Captura"];
+const PC_DIAS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+const pcMon = (n, mon) => mon === "US$" ? usd(n) : pesos(n);
+const pcDia = f => PC_DIAS[parseISO(f).getDay()] + " " + fmtD(f).slice(0, 5);
+function pcSaldo(mon) {
+  const l = S.plataCuenta.filter(x => x.tipo === "Saldo" && (x.moneda || "$") === mon);
+  return l.sort((a, b) => (b.fecha || "").localeCompare(a.fecha || "") || (b.actualizado || "").localeCompare(a.actualizado || ""))[0] || null;
+}
+/* días con movimiento después del saldo, con el saldo al final de cada día */
+function pcProy(mon) {
+  const s = pcSaldo(mon), desde = s?.fecha || "";
+  const movs = S.plataCuenta.filter(x => x.tipo !== "Saldo" && (x.moneda || "$") === mon && (!s || x.fecha > desde));
+  const g = {}; movs.forEach(x => (g[x.fecha] ||= []).push(x));
+  let saldo = s?.monto || 0, ent = 0, sal = 0, min = null;
+  const dias = Object.keys(g).sort().map(f => {
+    const l = g[f], e = l.filter(x => x.tipo === "Entra").reduce((t, x) => t + (x.monto || 0), 0), o = l.filter(x => x.tipo === "Sale").reduce((t, x) => t + (x.monto || 0), 0);
+    saldo += e - o; ent += e; sal += o;
+    if (!min || saldo < min.saldo) min = {fecha: f, saldo};
+    return {fecha: f, movs: sortBy(l, "tipo"), e, o, saldo};
+  });
+  return {s, dias, ent, sal, fin: saldo, min, ini: s?.monto || 0};
+}
+function pcFila(x, puede) {
+  const neg = x.tipo === "Sale", conc = x.concepto || (x.tipo === "Entra" ? "Entrada" : "Salida");
+  const pill = x.origen && x.origen !== "A mano" && !norm(conc).includes(norm(x.origen)) ? ` <span class="pill mute">${esc(x.origen)}</span>` : "";
+  const txt = `<span class="${neg ? "neg" : "pos"}">${neg ? "− " : "+ "}${esc(pcMon(x.monto, x.moneda))}</span> <span>${esc(conc)}</span>`;
+  return `<div class="pcMov">${puede >= 3 ? `<button class="pcLink" type="button" data-act="pcEdit" data-id="${x.id}" title="Tocá para editar">${txt}</button>` : txt}${pill}${x.notas ? `<div class="muted small">${esc(x.notas)}</div>` : ""}</div>`;
+}
+function pcCalendario(p, mon) {
+  if (!p.dias.length) return "";
+  const ini = p.s?.fecha || today(), fin = p.dias[p.dias.length - 1].fecha, porDia = Object.fromEntries(p.dias.map(d => [d.fecha, d]));
+  const MES = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+  let out = "", d = parseISO(ini.slice(0, 8) + "01"), saldo = p.ini;
+  const hasta = parseISO(fin);
+  while (d <= hasta) {
+    const y = d.getFullYear(), m = d.getMonth();
+    let h = `<div class="pcCalT">${MES[m]} ${y}</div><div class="pcCal">${["lun","mar","mié","jue","vie","sáb","dom"].map(x => `<div class="pcCh">${x}</div>`).join("")}${'<div class="pcCd vacio"></div>'.repeat((d.getDay() + 6) % 7)}`;
+    while (d.getMonth() === m) {
+      const f = iso(d), dd = porDia[f]; if (dd) saldo = dd.saldo;
+      const dentro = f >= ini && f <= fin;
+      h += `<div class="pcCd${f === today() ? " hoy" : ""}${dentro ? "" : " fuera"}"><div class="pcN">${d.getDate()}</div>${dd?.e ? `<div class="pos">+${esc(pcMon(dd.e, mon))}</div>` : ""}${dd?.o ? `<div class="neg"><strong>−${esc(pcMon(dd.o, mon))}</strong></div>` : ""}${dentro ? `<div class="pcS${saldo < 0 ? " neg" : ""}">${esc(pcMon(saldo, mon))}</div>` : ""}</div>`;
+      d.setDate(d.getDate() + 1);
+    }
+    out += h + `</div>`;
+  }
+  return out;
+}
+function vCuenta() {
+  const puede = niv("cuenta"), ed = ui.pcEdit, e = ed && !ed.startsWith("nuevo:") ? S.plataCuenta.find(x => x.id === ed) || {} : {};
+  const tipoNuevo = ed?.startsWith("nuevo:") ? ed.slice(6) : null, tipo = e.tipo || tipoNuevo || "Entra";
+  const sP = pcSaldo("$"), sU = pcSaldo("US$"), pP = pcProy("$"), pU = pcProy("US$");
+  const saldoLinea = (s, mon) => s ? `<div class="pcAcc"><span>${esc(s.cuenta || (mon === "US$" ? "Cuenta en dólares" : "Cuenta en pesos"))}<div class="muted small">Saldo del ${fmtD(s.fecha)}${s.origen && s.origen !== "A mano" ? " · " + esc(s.origen) : ""}</div></span><strong>${esc(pcMon(s.monto, mon))}</strong>${puede >= 3 ? `<button class="b small" type="button" data-act="pcEdit" data-id="${s.id}">Editar</button>` : ""}</div>` : `<div class="pcAcc"><span class="muted">${mon === "US$" ? "Dólares" : "Pesos"}: todavía no hay saldo cargado</span></div>`;
+  const form = (ed && puede >= 2) ? `<div class="card" id="pcForm"><h3>${e.id ? "Editar" : tipo === "Saldo" ? "Actualizar saldo del banco" : tipo === "Sale" ? "Nueva salida" : "Nueva entrada"}</h3>
+    <form class="f" id="fPc">
+      <label class="fl">Tipo<select id="pc_tipo" name="tipo">${PC_TIPOS.map(([v, l]) => `<option value="${v}" ${v === tipo ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label class="fl">Fecha<input id="pc_fecha" name="fecha" type="date" required value="${esc(e.fecha || today())}"></label>
+      <label class="fl">Monto<input id="pc_monto" name="monto" inputmode="decimal" required value="${esc(e.monto != null ? String(e.monto).replace(".", ",") : "")}" placeholder="Ej.: 226.292,67"></label>
+      <label class="fl">Moneda<select id="pc_mon" name="moneda">${opts(["$", "US$"], e.moneda || "$")}</select></label>
+      <label class="fl wide">${tipo === "Saldo" ? "Cuenta" : "Concepto"}<input id="pc_conc" name="${tipo === "Saldo" ? "cuenta" : "concepto"}" value="${esc(tipo === "Saldo" ? (e.cuenta || (e.moneda === "US$" ? sU?.cuenta : sP?.cuenta) || "") : (e.concepto || ""))}" placeholder="${tipo === "Saldo" ? "Ej.: Mandu SAS · 4281107 · Pesos" : tipo === "Sale" ? "Ej.: Pago Mercado Miguel" : "Ej.: Cobro OCA"}"></label>
+      <label class="fl">De dónde sale el dato<select id="pc_origen" name="origen">${opts(conVieja(PC_ORIGEN, e.origen), e.origen || "A mano")}</select></label>
+      <label class="fl wide">Notas<input id="pc_notas" name="notas" value="${esc(e.notas || "")}"></label>
+      <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Guardar"}</button><button class="b" type="button" data-act="pcCancel">Cancelar</button>${e.id ? `<button class="b danger" type="button" ${roOnly(3)} data-act="pcDel" data-id="${e.id}">Borrar</button>` : ""}<span class="muted small">${tipo === "Saldo" ? "El saldo nuevo reemplaza al anterior y ya incluye lo de ese día." : "Se suma o se resta al saldo desde ese día."}</span></div>
+    </form></div>` : "";
+  const filas = pP.dias.map(d => `<tr><td style="white-space:nowrap"><strong>${pcDia(d.fecha)}</strong></td><td>${d.movs.map(x => pcFila(x, puede)).join("")}</td><td class="n" style="white-space:nowrap"><strong class="${d.saldo < 0 ? "neg" : ""}">${esc(pesos(d.saldo))}</strong></td></tr>`).join("");
+  const filasU = pU.dias.map(d => `<tr><td style="white-space:nowrap"><strong>${pcDia(d.fecha)}</strong></td><td>${d.movs.map(x => pcFila(x, puede)).join("")}</td><td class="n" style="white-space:nowrap"><strong class="${d.saldo < 0 ? "neg" : ""}">${esc(usd(d.saldo))}</strong></td></tr>`).join("");
+  const enProy = new Set([...pP.dias, ...pU.dias].flatMap(d => d.movs.map(x => x.id)));
+  const viejos = sortBy(S.plataCuenta.filter(x => x.tipo !== "Saldo" && !enProy.has(x.id)), "fecha", -1);
+  const ult = pP.dias.length ? pP.dias[pP.dias.length - 1].fecha : null;
+  return `
+  <div class="grid pcTiles">
+    <div class="card tile"><div class="label">Hoy en cuenta (pesos)</div><div class="num">${sP ? esc(pesos(sP.monto)) : "—"}</div><div class="note">${sP ? "Saldo del " + fmtD(sP.fecha) : "Cargá el saldo del banco"}</div></div>
+    <div class="card tile"><div class="label">Dólares</div><div class="num">${sU ? esc(usd(pU.fin)) : "—"}</div><div class="note">${sU ? (pU.dias.length ? "Al " + fmtD(pU.dias[pU.dias.length - 1].fecha) : "Sin movimientos en dólares") : "Sin saldo cargado"}</div></div>
+    ${ult ? `<div class="card tile"><div class="label">Saldo al ${fmtD(ult).slice(0, 5)}</div><div class="num">${esc(pesos(pP.fin))}</div><div class="note"><span class="pos">+ ${esc(pesos(pP.ent))}</span> · <span class="neg">− ${esc(pesos(pP.sal))}</span></div></div>
+    <div class="card tile"><div class="label">Día más bajo</div><div class="num ${pP.min.saldo < 0 ? "neg" : ""}">${esc(pesos(pP.min.saldo))}</div><div class="note">${pcDia(pP.min.fecha)}</div></div>` : ""}
+  </div>
+  <div class="card"><h3>Hoy en cuenta</h3>${saldoLinea(sP, "$")}${saldoLinea(sU, "US$")}
+    ${puede >= 2 ? `<div class="btns" style="margin-top:10px"><button class="b primary" type="button" data-act="pcNuevo" data-id="Saldo">Actualizar saldo</button><button class="b" type="button" data-act="pcNuevo" data-id="Entra">+ Entrada</button><button class="b" type="button" data-act="pcNuevo" data-id="Sale">+ Salida</button></div>` : ""}
+    <div class="muted small" style="margin-top:8px">Es aproximado: OCA puede mover las fechas. Lo que sale de la caja fuerte no va acá, solo lo que sale del banco.</div></div>
+  ${form}
+  <div class="card"><h3>Día por día (pesos)</h3>${filas ? `<div class="muted small" style="margin-bottom:6px">Solo los días con movimiento · saldo al final del día${puede >= 3 ? " · tocá una línea para editarla" : ""}</div><div class="tbl-wrap"><table><thead><tr><th>Día</th><th>Entra / sale</th><th class="n">Saldo</th></tr></thead><tbody>${filas}</tbody></table></div>` : `<div class="empty">No hay entradas ni salidas después del saldo.</div>`}</div>
+  ${filasU ? `<div class="card"><h3>Día por día (dólares)</h3><div class="tbl-wrap"><table><thead><tr><th>Día</th><th>Entra / sale</th><th class="n">Saldo</th></tr></thead><tbody>${filasU}</tbody></table></div></div>` : ""}
+  ${pP.dias.length ? `<div class="card pcCalCard"><h3>Calendario (pesos)</h3><div class="muted small">Verde entra · rojo sale · abajo el saldo del día</div>${pcCalendario(pP, "$")}</div>` : ""}
+  ${viejos.length ? `<div class="card"><h3>Ya incluidos en el saldo</h3><div class="muted small" style="margin-bottom:6px">Entradas y salidas de antes del último saldo: no se vuelven a sumar.</div><div class="tbl-wrap" data-ult7="pc-viejos" data-ult7-gen><table><thead><tr><th>Día</th><th>Entra / sale</th></tr></thead><tbody>${viejos.map(x => `<tr><td style="white-space:nowrap">${fmtD(x.fecha)}</td><td>${pcFila(x, puede)}</td></tr>`).join("")}</tbody></table></div></div>` : ""}`;
 }
 
 const propKey = (f, t) => f + "|" + t;
@@ -2687,6 +2784,10 @@ document.addEventListener("click", async ev => {
     case "adelCajaFil": ui.adelCajaFil = id; render(); break;
     case "cancelAdel": ui.editing.adel = null; render(); break;
     case "editLib": ui.editing = {lib: id}; render(); window.scrollTo(0, 0); break;
+    case "pcNuevo": ui.pcEdit = "nuevo:" + id; render(); document.getElementById("pcForm")?.scrollIntoView({block: "start"}); break;
+    case "pcEdit": ui.pcEdit = id; render(); document.getElementById("pcForm")?.scrollIntoView({block: "start"}); break;
+    case "pcCancel": ui.pcEdit = null; render(); break;
+    case "pcDel": conf(async () => { await remove("plataCuenta", id); ui.pcEdit = null; render(); }); break;
     case "cancelLib": ui.editing.lib = null; ui.libPara = null; render(); break;
     case "delLib": conf(async () => { await remove("diasLibres", id); ui.editing.lib = null; }); break;
     case "anotarLib": tab = "libres"; ui.editing = {}; ui.libPara = id; ui.abiertos.add("lib"); render(); window.scrollTo(0, 0); $("#lib_cant")?.focus(); break;
@@ -2916,6 +3017,12 @@ document.addEventListener("submit", async ev => {
     if (enUsd || old.dolares) { rec.dolares = enUsd ? valor : null; rec.cotizacion = cot; }
     const avA = rec.estado !== "Entregado" ? avisoReserva(rec.origen, enUsd ? valor : monto, enUsd ? "US$" : "$", ui.editing.adel) : "";
     if (await save("adelantos", ui.editing.adel, rec)) { toast(avA ? "Guardado. Ojo: " + avA : ui.editing.adel ? "Adelanto actualizado" : "Adelanto agregado a " + per.nombre); ui.editing.adel = null; ui.adelPara = null; render(); }
+  } else if (f.id === "fPc") {
+    const monto = numIn(d.monto), tipo = ["Entra", "Sale", "Saldo"].includes(d.tipo) ? d.tipo : "Entra";
+    if (monto == null || (tipo !== "Saldo" && monto <= 0)) { toast("Poné un monto válido"); return; }
+    const editId = ui.pcEdit && !ui.pcEdit.startsWith("nuevo:") ? ui.pcEdit : null, old = S.plataCuenta.find(x => x.id === editId) || {};
+    const rec = {tipo, fecha: d.fecha || today(), monto, moneda: d.moneda === "US$" ? "US$" : "$", cuenta: (d.cuenta || "").trim() || null, concepto: (d.concepto || "").trim() || null, origen: d.origen || "A mano", pagoId: old.pagoId || null, notas: (d.notas || "").trim() || null};
+    if (await save("plataCuenta", editId || uid(), rec)) { toast(editId ? "Cambios guardados" : tipo === "Saldo" ? "Saldo actualizado" : tipo === "Sale" ? "Salida anotada" : "Entrada anotada"); ui.pcEdit = null; render(); }
   } else if (f.id === "fLib") {
     const cant = numIn(d.cantidad); const per = S.personal.find(p => p.id === d.personaId);
     if (!per || !cant || cant <= 0) { toast("Elegí la persona y la cantidad"); return; }
@@ -3249,12 +3356,14 @@ async function arrancar() {
       if (col === "personal" || col === "personalPrivado") mergePriv();
       if (first) { first = false; done(); }
       render();
-    }, err => { if (first) { first = false; done(); } if (col !== "comprobantesProveedor" && col !== "diasLibres") $("#syncNote").textContent = "Error de conexión"; });
+    }, err => { if (first) { first = false; done(); } if (col !== "comprobantesProveedor" && col !== "diasLibres" && col !== "plataCuenta") $("#syncNote").textContent = "Error de conexión"; });
   });
   let firstCfg = true;
   db.doc("config/general").onSnapshot(s => { if (s.exists) S.cfg = {cotizacion: 41, diasAcreditacion: 15, ...s.data()}; if (firstCfg) { firstCfg = false; done(); } render(); }, () => { if (firstCfg) { firstCfg = false; done(); } });
   if (perfil.rol === "admin") cargarPerfiles();
 }
+/* Plata en cuenta: al cambiar el tipo en una carga nueva, el formulario cambia (Cuenta para saldo, Concepto para entradas y salidas) */
+document.addEventListener("change", ev => { if (ev.target.id === "pc_tipo" && ui.pcEdit?.startsWith("nuevo:")) { ui.pcEdit = "nuevo:" + ev.target.value; render(); } });
 $("#btnSalir").addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); });
 arrancar();
 })();
