@@ -132,7 +132,9 @@ tr.click:hover td{background:var(--surface-2)}
 .pgDatos{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;font-size:13px;flex:1 1 380px;min-width:0}.pgDatos dt{color:var(--muted)}.pgDatos dd{margin:0;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .pgAcc{display:flex;flex-direction:column;align-items:flex-end;gap:6px}.pgAcc .btns{margin:0}
 .notaTemaIn{display:block;border-left:3px solid var(--accent);padding:2px 8px;white-space:pre-wrap}
-.pgTabla tr.pgFila td{padding-top:10px;padding-bottom:10px}
+.pgTabla{table-layout:fixed}.pgTabla tr.pgFila td{padding-top:10px;padding-bottom:10px}
+.pgFacts{flex:1 1 100%;min-width:0;margin-top:2px}.pgTabla .pgFacts td{padding:6px 8px}.pgFacts table{font-size:13px}.pgFacts .tbl-wrap{border:1px solid var(--line);border-radius:10px}.pgFacts tbody tr:last-child td{border-bottom:0}.pfFechaMob{display:none}
+@media (max-width:600px){.pgFacts .pfTipo,.pgFacts .pfEst,.pgFacts .pfFecha{display:none}.pfFechaMob{display:block;margin-top:2px}.pgFacts td:first-child{overflow-wrap:anywhere}.pgTabla .pgFacts td,.pgFacts th{padding:5px 6px}.pgFacts .pill{white-space:nowrap}}
 @media (max-width:600px){.pgAcc{align-items:stretch;width:100%}.pgAcc .btns{justify-content:flex-start!important}}
 .pgDet td{background:var(--soft, rgba(127,127,127,.06));padding-top:8px;padding-bottom:10px}
 .pgDet dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:13px}.pgDet dt{color:var(--muted)}.pgDet dd{margin:0;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
@@ -2245,7 +2247,7 @@ function filaPago(p) {
     ["En el sistema", p.estado === "Pagado" && p.tipo !== "Personal" ? sistemaChk(p) : ""],
     ["Formas de pago", esc(fs.map(f => `${f.hecha ? "Hecha" : "Pendiente"}: ${f.tipo || ""}${f.desde ? " (" + desdeLbl(f.desde) + ")" : ""} ${money(f.monto, p.moneda)}${f.fecha ? " · " + fmtD(f.fecha) : ""}`).join("\n"))]
   ].filter(([, v]) => v);
-  const notasP = notasDe(p), hayN = notasP.trim(), hayT = (p.notasTema || "").trim() && ui.notaEdit !== p.id;
+  const notasP = (p.notas || "").trim(), hayN = notasP, hayT = (p.notasTema || "").trim() && ui.notaEdit !== p.id;
   if (hayN || hayT) {
     if (ui.pgDet.has(p.id)) {
       if (hayN) filas.push(["Notas", esc(notasP)]);
@@ -2259,10 +2261,54 @@ function filaPago(p) {
   }
   const ed = ui.notaEdit === p.id;
   return `<tr class="click pgFila" data-act="editPago" data-id="${p.id}"><td colspan="4"><div class="pgLinea"><dl class="pgDatos">${filas.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
-    <div class="pgAcc">${pagoAcciones(p)}${ed ? "" : `<button class="b small" type="button" data-act="notaEditar" data-id="${p.id}" ${roOnly(3)}>${p.notasTema ? "Editar notas" : "Escribir notas"}</button>`}</div></div></td></tr>`
+    <div class="pgAcc">${pagoAcciones(p)}${ed ? "" : `<button class="b small" type="button" data-act="notaEditar" data-id="${p.id}" ${roOnly(3)}>${p.notasTema ? "Editar notas" : "Escribir notas"}</button>`}</div>${pgFactsHtml(p)}</div></td></tr>`
     + (ed ? `<tr class="pgDet"><td colspan="4"><div class="notaEdit"><label class="fl wide" style="margin:0"><strong>Notas del tema</strong><textarea id="nt_${p.id}" data-nota="${p.id}" rows="${Math.min(8, Math.max(3, notaVal(p).split("\n").length + 1))}" placeholder="Lo que vas sabiendo de este pago…">${esc(notaVal(p))}</textarea></label>
       <div class="btns" style="margin-top:8px;align-items:center"><button class="b small primary" type="button" data-act="notaGuardar" data-id="${p.id}">Guardar nota</button><button class="b small" type="button" data-act="notaCancelar" data-id="${p.id}">Cancelar</button><span class="muted small" id="ns_${p.id}">${ui.notaDraft[p.id] != null ? "Sin guardar" : ""}</span></div></div></td></tr>` : "")
     + (ui.pagando === p.id && p.estado !== "Pagado" && !formasDe(p).length ? `<tr class="pgDet"><td colspan="4"><div class="notaEdit ccPagar">${esCC(p) ? ccPagarHtml(p) : ""}${pgDatosHtml(p)}</div></td></tr>` : "");
+}
+/* facturas de cada línea de Pagos, siempre a la vista: las de la cuenta corriente (comprobantesProveedor) y,
+   si la línea no tiene, los renglones "• número · vence dd/mm/aaaa · $ monto" de sus notas */
+const pgFecha = (t, base) => { const m = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/.exec(t.trim()); if (!m) return null;
+  let y = m[3] ? (m[3].length === 2 ? "20" + m[3] : m[3]) : (base || today()).slice(0, 4);
+  return `${y}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`; };
+function pgFactsNotas(p) {
+  if (p.tipo === "Personal") return [];
+  const out = [], base = p.vencimiento || p.fecha || today();
+  for (const r of (p.notas || "").split("\n")) {
+    const l = r.trim(); if (!/^[•·\-*]\s*/.test(l) || l.startsWith("--")) continue;
+    const partes = l.replace(/^[•·\-*]\s*/, "").split(/\s+·\s+/).map(x => x.trim()).filter(Boolean);
+    const c = {tipo: "Factura", numero: "", fecha: null, vence: null, monto: null, moneda: p.moneda || "$", extra: []};
+    partes.forEach((t, i) => {
+      let m;
+      if ((m = /^vence\s+(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(.*)$/i.exec(t)) && !c.vence) { c.vence = pgFecha(m[1], base); if (m[2].trim()) c.extra.push(m[2].trim()); }
+      else if ((m = /^(?:saldo\s+)?(-?)\s*(US\$|\$|U\$S)\s*(-?)\s*([\d.,]+)(.*)$/i.exec(t)) && c.monto == null) {
+        c.monto = numIn(m[4]); c.moneda = /U/i.test(m[2]) ? "US$" : "$"; if (m[1] || m[3]) c.tipo = "Nota de crédito"; if (m[5].trim()) c.extra.push(m[5].trim().replace(/^[(]|[)]$/g, ""));
+      }
+      else if (i > 0 && !c.fecha && /^\d{1,2}\/\d{1,2}(\/\d{2,4})?$/.test(t)) c.fecha = pgFecha(t, base);
+      else if (i === 0) {
+        let n = t.replace(/^(e-)?factura\s+/i, "");
+        const d = /\s+del\s+(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(.*)$/i.exec(n);
+        if (d) { c.fecha = pgFecha(d[1], base); n = n.slice(0, d.index) + d[2]; }
+        if (/^NC\b/i.test(n)) c.tipo = "Nota de crédito"; else if (/^pedido\b/i.test(n)) c.tipo = "Pedido"; else if (/^ticket\b/i.test(n)) c.tipo = "Ticket";
+        const px = /^(.*?)\s*\(([^)]*)\)\s*$/.exec(n); if (px && px[1]) { n = px[1]; if (!/^factura$/i.test(px[2].trim())) c.extra.push(px[2]); }
+        c.numero = n.trim();
+      } else c.extra.push(t);
+    });
+    if (c.monto != null && c.numero) out.push(c);
+  }
+  return out;
+}
+function pgFactsHtml(p) {
+  const cc = ccDeLinea(p.id), l = cc.length ? cc : pgFactsNotas(p);
+  if (!l.length) return "";
+  const pend = p.estado !== "Pagado", sg = c => c.tipo === "Nota de crédito" || c.tipo === "Entrega a cuenta" ? -1 : 1;
+  const tot = {}; l.forEach(c => { const m = c.moneda === "US$" ? "US$" : "$"; tot[m] = (tot[m] || 0) + sg(c) * (Number(c.monto) || 0); });
+  const totTxt = Object.entries(tot).map(([m, x]) => money(Math.round(x * 100) / 100, m)).join(" + ");
+  const mon = p.moneda === "US$" ? "US$" : "$", ks = Object.keys(tot), dif = p.monto == null || ks.length !== 1 || ks[0] !== mon ? 0 : Math.round((Number(p.monto) - tot[mon]) * 100) / 100;
+  const difTxt = Math.abs(dif) > 0.5 ? ` <span class="pill warn">la línea dice ${money(p.monto, mon)}: ${dif > 0 ? "faltan" : "sobran"} ${money(Math.abs(dif), mon)} sin detalle</span>` : "";
+  const fila = c => `<tr><td class="pfTipo">${esc(c.tipo)}</td><td>${esc(c.tipo === "Nota de crédito" && !/^NC\b/i.test(c.numero || "") ? "NC " + (c.numero || "s/n") : c.numero || "s/n")}${c.notas || c.extra?.length ? `<div class="muted small">${esc([c.notas, ...(c.extra || [])].filter(Boolean).join(" · "))}</div>` : ""}</td><td class="pfFecha">${c.fecha ? fmtD(c.fecha) : ""}</td><td>${sg(c) > 0 && c.vence ? (pend ? vencPill(c.vence) : fmtD(c.vence)) : ""}${c.fecha ? `<div class="pfFechaMob muted small">del ${fmtD(c.fecha)}</div>` : ""}</td><td class="n">${sg(c) < 0 ? "− " : ""}${money(c.monto, c.moneda)}</td><td class="pfEst">${pend ? "Pendiente" : `<span class="pill good">Pagada</span>`}</td></tr>`;
+  return `<div class="pgFacts"><div class="small" style="margin:0 0 4px"><strong>${l.length === 1 ? "1 comprobante" : l.length + " comprobantes"}</strong> <span class="muted">· total ${totTxt}</span>${difTxt}</div>
+    <div class="tbl-wrap" data-ult7="pgf-${esc(p.id)}" data-ult7-gen><table><thead><tr><th class="pfTipo">Tipo</th><th>Número</th><th class="pfFecha">Fecha</th><th>Vence</th><th class="n">Monto</th><th class="pfEst">Estado</th></tr></thead><tbody>${l.map(fila).join("")}</tbody></table></div></div>`;
 }
 const pagosLista = () => S.pagos.filter(p => ui.pagosEstado === "todos" || (ui.pagosEstado === "pagado" ? p.estado === "Pagado" : p.estado !== "Pagado"))
   .sort((a, b) => (a.vencimiento || "9999") < (b.vencimiento || "9999") ? -1 : (a.vencimiento || "9999") > (b.vencimiento || "9999") ? 1 : (b.monto || 0) - (a.monto || 0));
@@ -2329,7 +2375,7 @@ function vPagos() {
   </div>
   ${vPagosFecha()}
   <div class="card">
-    <div class="toolbar"><h3 style="margin:0">Pagos</h3><div class="btns" style="margin:0"><select id="pgEst" aria-label="Estado">${[["pendiente","Pendientes"],["pagado","Pagados"],["todos","Todos"]].map(([k,l]) => `<option value="${k}" ${ui.pagosEstado === k ? "selected" : ""}>${l}</option>`).join("")}</select><button class="b small" type="button" data-act="pgDetTodos" ${list.some(p => (notasDe(p) || p.notasTema || "").trim()) ? "" : "disabled"}>${list.some(p => (notasDe(p) || p.notasTema || "").trim()) && list.filter(p => (notasDe(p) || p.notasTema || "").trim()).every(p => ui.pgDet.has(p.id)) ? "Ocultar notas" : "Mostrar notas"}</button><button class="b small primary" type="button" data-act="pdfPreg" ${list.length ? "" : "disabled"}>Guardar PDF</button></div></div>
+    <div class="toolbar"><h3 style="margin:0">Pagos</h3><div class="btns" style="margin:0"><select id="pgEst" aria-label="Estado">${[["pendiente","Pendientes"],["pagado","Pagados"],["todos","Todos"]].map(([k,l]) => `<option value="${k}" ${ui.pagosEstado === k ? "selected" : ""}>${l}</option>`).join("")}</select><button class="b small" type="button" data-act="pgDetTodos" ${list.some(p => ((p.notas || "") + (p.notasTema || "")).trim()) ? "" : "disabled"}>${list.some(p => ((p.notas || "") + (p.notasTema || "")).trim()) && list.filter(p => ((p.notas || "") + (p.notasTema || "")).trim()).every(p => ui.pgDet.has(p.id)) ? "Ocultar notas" : "Mostrar notas"}</button><button class="b small primary" type="button" data-act="pdfPreg" ${list.length ? "" : "disabled"}>Guardar PDF</button></div></div>
     <p class="muted small" style="margin:8px 0 0">Estado de cuenta del proveedor: <span class="pill good">hasta 14 días</span> <span class="pill warn">15 a 30 días</span> <span class="pill bad">más de un mes</span> <span class="pill mute">sin fecha</span> · La fecha se carga en la ficha del proveedor (pestaña Proveedores).</p>
     ${ui.pdfPreg && list.length ? `<div class="pdfPreg"><strong>Guardar PDF de ${list.length} ${list.length === 1 ? "pago" : "pagos"}</strong>
       <label style="display:flex;align-items:center;gap:8px;margin:8px 0;font-size:14px"><input type="checkbox" id="pdfConNotas" style="width:auto" ${ui.pdfConNotas ? "checked" : ""}> Mostrar notas</label>
@@ -2854,7 +2900,7 @@ document.addEventListener("click", async ev => {
     case "notaGuardar": { ev.stopPropagation?.(); if (await guardarNota(id)) { ui.notaEdit = null; render(); toast("Nota guardada"); } break; }
     case "notaCancelar": ev.stopPropagation?.(); delete ui.notaDraft[id]; ui.notaEdit = null; render(); break;
     case "pgDet": ev.stopPropagation?.(); ui.pgDet.has(id) ? ui.pgDet.delete(id) : ui.pgDet.add(id); render(); break;
-    case "pgDetTodos": { const l = pagosLista().filter(p => (notasDe(p) || p.notasTema || "").trim()); if (l.every(p => ui.pgDet.has(p.id))) { l.forEach(p => ui.pgDet.delete(p.id)); } else { l.forEach(p => ui.pgDet.add(p.id)); } render(); break; }
+    case "pgDetTodos": { const l = pagosLista().filter(p => ((p.notas || "") + (p.notasTema || "")).trim()); if (l.every(p => ui.pgDet.has(p.id))) { l.forEach(p => ui.pgDet.delete(p.id)); } else { l.forEach(p => ui.pgDet.add(p.id)); } render(); break; }
     case "delTema": conf(async () => { await remove("temas", id); ui.editing = {}; }); break;
     case "resolverTema": ev.stopPropagation?.(); await patch("temas", id, {estado: "Resuelto", resueltoFecha: today()}); break;
     case "reabrirTema": ev.stopPropagation?.(); await patch("temas", id, {estado: "Abierto", resueltoFecha: null}); break;
