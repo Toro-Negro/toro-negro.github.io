@@ -91,6 +91,7 @@ tr.click{cursor:pointer}
 tr.click:hover td{background:var(--surface-2)}
 .pill{display:inline-block;font-size:11px;font-weight:600;border-radius:999px;padding:2px 8px;white-space:nowrap}
 .pill.good{background:var(--good-soft);color:var(--good)}
+tr.ccPagada td{background:var(--good-soft)}
 .pill.warn{background:var(--warn-soft);color:var(--warn)}
 .pill.bad{background:var(--bad-soft);color:var(--bad)}
 .pill.mute{background:var(--surface-2);color:var(--muted)}
@@ -2299,7 +2300,7 @@ function pgFactsNotas(p) {
   return out;
 }
 function pgFactsHtml(p) {
-  const cc = ccDeLinea(p.id), l = cc.length ? cc : pgFactsNotas(p);
+  const cc = ccDeLinea(p.id), l = ccDesc(cc.length ? cc : pgFactsNotas(p));
   if (!l.length) return "";
   const pend = p.estado !== "Pagado", sg = c => c.tipo === "Nota de crédito" || c.tipo === "Entrega a cuenta" ? -1 : 1;
   const tot = {}; l.forEach(c => { const m = c.moneda === "US$" ? "US$" : "$"; tot[m] = (tot[m] || 0) + sg(c) * (Number(c.monto) || 0); });
@@ -2308,7 +2309,7 @@ function pgFactsHtml(p) {
   const difTxt = Math.abs(dif) > 0.5 ? ` <span class="pill warn">la línea dice ${money(p.monto, mon)}: ${dif > 0 ? "faltan" : "sobran"} ${money(Math.abs(dif), mon)} sin detalle</span>` : "";
   const fila = c => `<tr><td class="pfTipo">${esc(c.tipo)}</td><td>${esc(c.tipo === "Nota de crédito" && !/^NC\b/i.test(c.numero || "") ? "NC " + (c.numero || "s/n") : c.numero || "s/n")}${c.notas || c.extra?.length ? `<div class="muted small">${esc([c.notas, ...(c.extra || [])].filter(Boolean).join(" · "))}</div>` : ""}</td><td class="pfFecha">${c.fecha ? fmtD(c.fecha) : ""}</td><td>${sg(c) > 0 && c.vence ? (pend ? vencPill(c.vence) : fmtD(c.vence)) : ""}${c.fecha ? `<div class="pfFechaMob muted small">del ${fmtD(c.fecha)}</div>` : ""}</td><td class="n">${sg(c) < 0 ? "− " : ""}${money(c.monto, c.moneda)}</td><td class="pfEst">${pend ? "Pendiente" : `<span class="pill good">Pagada</span>`}</td></tr>`;
   return `<div class="pgFacts"><div class="small" style="margin:0 0 4px"><strong>${l.length === 1 ? "1 comprobante" : l.length + " comprobantes"}</strong> <span class="muted">· total ${totTxt}</span>${difTxt}</div>
-    <div class="tbl-wrap" data-ult7="pgf-${esc(p.id)}" data-ult7-gen><table><thead><tr><th class="pfTipo">Tipo</th><th>Número</th><th class="pfFecha">Fecha</th><th>Vence</th><th class="n">Monto</th><th class="pfEst">Estado</th></tr></thead><tbody>${l.map(fila).join("")}</tbody></table></div></div>`;
+    <div class="tbl-wrap" data-ult7="pgf-${esc(p.id)}" data-ult7-gen data-ult7-fin><table><thead><tr><th class="pfTipo">Tipo</th><th>Número</th><th class="pfFecha">Fecha</th><th>Vence</th><th class="n">Monto</th><th class="pfEst">Estado</th></tr></thead><tbody>${l.map(fila).join("")}</tbody></table></div></div>`;
 }
 const pagosLista = () => S.pagos.filter(p => ui.pagosEstado === "todos" || (ui.pagosEstado === "pagado" ? p.estado === "Pagado" : p.estado !== "Pagado"))
   .sort((a, b) => (a.vencimiento || "9999") < (b.vencimiento || "9999") ? -1 : (a.vencimiento || "9999") > (b.vencimiento || "9999") ? 1 : (b.monto || 0) - (a.monto || 0));
@@ -2419,13 +2420,16 @@ const CC_TIPOS = ["Factura", "Nota de crédito", "Entrega a cuenta"];
 const ccSig = c => c.tipo === "Factura" ? 1 : -1;
 const ccTodos = () => S.comprobantesProveedor || [];
 const ccFechaOrd = c => c.vence || c.fecha || "9999";
+/* para mostrar los estados de cuenta: más nuevas arriba, más viejas abajo (la lógica de pago sigue usando ccDeLinea, de la más vieja a la más nueva) */
+const ccFechaVer = c => c.fecha || c.vence || "";
+const ccDesc = l => [...l].sort((a, b) => ccFechaVer(b) < ccFechaVer(a) ? -1 : ccFechaVer(b) > ccFechaVer(a) ? 1 : (b.numero || "").localeCompare(a.numero || "", "es", {numeric: true}));
 const ccDeLinea = id => [...ccTodos().filter(c => c.pagoId === id)].sort((a, b) => ccSig(b) - ccSig(a) || (ccFechaOrd(a) < ccFechaOrd(b) ? -1 : ccFechaOrd(a) > ccFechaOrd(b) ? 1 : (a.numero || "").localeCompare(b.numero || "", "es", {numeric: true})));
 const ccLinea = c => S.pagos.find(p => p.id === c.pagoId) || null;
 const ccPend = c => ccLinea(c)?.estado !== "Pagado";
 const ccDeProv = v => ccTodos().filter(c => norm(c.proveedor) === norm(v.nombre));
 const ccNum = c => (c.tipo === "Nota de crédito" && !/^NC\b/i.test(c.numero || "") ? "NC " : "") + (c.numero || "s/n");
 const ccRenglon = c => `• ${ccNum(c)}${c.tipo !== "Entrega a cuenta" && c.fecha ? " del " + fmtD(c.fecha) : ""}${c.tipo === "Factura" && c.vence ? " · vence " + fmtD(c.vence) : ""} · ${c.tipo === "Factura" ? "" : "menos "}${money(c.monto, c.moneda)}`;
-const ccRenglones = p => ccDeLinea(p.id).map(ccRenglon).join("\n");
+const ccRenglones = p => ccDesc(ccDeLinea(p.id)).map(ccRenglon).join("\n");
 const notasDe = p => [ccRenglones(p), (p.notas || "").trim()].filter(Boolean).join("\n");
 const esCC = p => !!p && ccDeLinea(p.id).length > 0;
 const ccSuma = l => Math.round(l.reduce((t, c) => t + ccSig(c) * (Number(c.monto) || 0), 0) * 100) / 100;
@@ -2467,7 +2471,7 @@ function ccPagarHtml(p) {
       <label class="small" style="display:flex;flex-direction:row;align-items:center;gap:6px;margin:0"><input type="radio" name="ccModo_${p.id}" data-ccmodo="${p.id}" value="cuenta" ${modo === "cuenta" ? "checked" : ""}> Pago a cuenta</label></div>
     ${modo === "cuenta"
       ? `<label class="fl" style="max-width:260px;margin:0">Monto que se paga (${esc(p.moneda || "$")})<input inputmode="decimal" data-ccmonto="${p.id}" value="${esc(ui.ccMonto[p.id] || "")}" placeholder="Ej.: 20000"></label>
-         <div class="small muted" style="margin-top:6px">${items.map(c => esc(ccRenglon(c))).join("<br>")}</div>`
+         <div class="small muted" style="margin-top:6px">${ccDesc(items).map(c => esc(ccRenglon(c))).join("<br>")}</div>`
       : `<div class="btns" style="margin:0 0 6px;align-items:flex-end">
            <label class="fl" style="max-width:220px;margin:0">Monto aproximado (${esc(p.moneda || "$")}) <span class="muted small">(opcional)</span><input inputmode="decimal" data-ccaprox="${p.id}" value="${esc(ui.ccAprox[p.id] || "")}" placeholder="Ej.: 100000"></label>
            <button class="b small" type="button" data-act="ccSugerir" data-id="${p.id}">Sugerir facturas</button>
@@ -2475,7 +2479,7 @@ function ccPagarHtml(p) {
            <button class="b small" type="button" data-act="ccMitad" data-id="${p.id}">La mitad más vieja</button>
            <button class="b small" type="button" data-act="ccNinguna" data-id="${p.id}">Ninguna</button></div>
          ${ui.ccSug?.[p.id] ? `<div class="small" style="margin:0 0 6px">${ui.ccSug[p.id]}</div>` : ""}
-         <div class="small">${items.map(c => `<label style="display:flex;flex-direction:row;align-items:center;gap:8px;margin:4px 0"><input type="checkbox" data-ccsel="${p.id}" value="${esc(c.id)}" ${!sel || sel.has(c.id) ? "checked" : ""}> ${esc(ccRenglon(c))}</label>`).join("")}</div>`}
+         <div class="small">${ccDesc(items).map(c => `<label style="display:flex;flex-direction:row;align-items:center;gap:8px;margin:4px 0"><input type="checkbox" data-ccsel="${p.id}" value="${esc(c.id)}" ${!sel || sel.has(c.id) ? "checked" : ""}> ${esc(ccRenglon(c))}</label>`).join("")}</div>`}
     <div class="small" id="ccTot_${p.id}" style="margin-top:8px">${ccPlanTxt(p)}</div>`;
 }
 /* sugerencia por monto aproximado: notas de crédito y entregas a cuenta siempre, y facturas de la más vieja a la más nueva sin pasarse */
@@ -2575,21 +2579,22 @@ function ccFichaHtml(v) {
   const sal = {}; pend.forEach(c => { const m = c.moneda === "US$" ? "US$" : "$"; sal[m] = (sal[m] || 0) + ccSig(c) * (Number(c.monto) || 0); });
   const salTxt = Object.entries(sal).map(([m, x]) => money(Math.round(x * 100) / 100, m)).join(" + ");
   const fila = (c, pendiente) => { const ln = ccLinea(c);
-    return `<tr class="click" data-act="${pendiente ? "ccEditar" : "goPago"}" data-id="${esc(pendiente ? c.id : c.pagoId || "")}"><td>${esc(c.tipo === "Nota de crédito" ? "Nota de crédito" : c.tipo)}</td><td>${esc(c.numero || "s/n")}${c.notas ? `<div class="muted small">${esc(c.notas)}</div>` : ""}${c.aplicaA && c.tipo === "Nota de crédito" ? `<div class="muted small">Aplica a ${esc(ccTodos().find(f => f.id === c.aplicaA)?.numero || "una factura")}</div>` : ""}</td><td>${c.fecha ? fmtD(c.fecha) : ""}</td><td>${c.tipo === "Factura" && c.vence ? (pendiente ? vencPill(c.vence) : fmtD(c.vence)) : ""}</td><td class="n">${ccSig(c) < 0 ? "− " : ""}${money(c.monto, c.moneda)}</td><td>${pendiente ? "Pendiente" : `<span class="pill good">Pagada</span>${ln?.fechaPago ? " " + fmtD(ln.fechaPago) : ""}`}</td></tr>`; };
-  const tabla = (rows, ult7) => `<div class="tbl-wrap"${ult7 ? ` data-ult7="${ult7}" data-ult7-fin` : ""}><table><thead><tr><th>Tipo</th><th>Número</th><th>Fecha</th><th>Vence</th><th class="n">Monto</th><th>Estado</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-  const pOrd = [...pend].sort((a, b) => ccFechaOrd(a) < ccFechaOrd(b) ? -1 : 1), hOrd = [...hechos].sort((a, b) => (a.fecha || "") < (b.fecha || "") ? -1 : 1);
+    return `<tr class="click${pendiente ? "" : " ccPagada"}" data-act="${pendiente ? "ccEditar" : "goPago"}" data-id="${esc(pendiente ? c.id : c.pagoId || "")}"><td>${esc(c.tipo === "Nota de crédito" ? "Nota de crédito" : c.tipo)}</td><td>${esc(c.numero || "s/n")}${c.notas ? `<div class="muted small">${esc(c.notas)}</div>` : ""}${c.aplicaA && c.tipo === "Nota de crédito" ? `<div class="muted small">Aplica a ${esc(ccTodos().find(f => f.id === c.aplicaA)?.numero || "una factura")}</div>` : ""}</td><td>${c.fecha ? fmtD(c.fecha) : ""}</td><td>${c.tipo === "Factura" && c.vence ? (pendiente ? vencPill(c.vence) : fmtD(c.vence)) : ""}</td><td class="n">${ccSig(c) < 0 ? "− " : ""}${money(c.monto, c.moneda)}</td><td>${pendiente ? "Pendiente" : `<span class="pill good">Pagada</span>${ln?.fechaPago ? " " + fmtD(ln.fechaPago) : ""}`}</td></tr>`; };
+  /* una sola lista, más nuevas arriba y más viejas abajo: las pagadas quedan en verde. Se ven todas las pendientes y las últimas 7 pagadas */
+  const todas = ccDesc(l), abierta = ui.ult7.has("cc-pagadas");
+  let nPag = 0; const filas = todas.map(c => { const p = ccPend(c); if (!p) nPag++; return p || abierta || nPag <= ULT7 ? fila(c, p) : ""; }).join("");
+  const barra = hechos.length > ULT7 ? `<div class="ult7Bar"><span>${abierta ? `Se ven las ${hechos.length} pagadas` : `Se ven las últimas ${ULT7} pagadas de ${hechos.length}`}</span><button class="b small" type="button" data-act="ult7" data-id="cc-pagadas" aria-expanded="${abierta}">${abierta ? "▴ Achicar lista" : `▾ Ver todas las pagadas (${hechos.length})`}</button></div>` : "";
   return `<h3 style="margin:14px 0 6px">Cuenta corriente${salTxt ? ` <span class="pill warn">Saldo ${salTxt}</span>` : ""}</h3>
     ${niv("pagos") >= 2 ? `<div class="btns" style="margin:0 0 8px"><button class="b small" type="button" data-act="ccNuevo" data-id="Factura">+ Factura</button><button class="b small" type="button" data-act="ccNuevo" data-id="Nota de crédito">+ Nota de crédito</button></div>` : ""}
     ${ui.ccForm ? ccFormHtml(v) : ""}
-    ${pOrd.length ? tabla(pOrd.map(c => fila(c, true)).join("")) : `<div class="empty">No hay facturas pendientes cargadas.</div>`}
-    ${hOrd.length ? `<div class="small" style="margin:10px 0 4px"><strong>Ya pagadas (${hOrd.length})</strong></div>${tabla(hOrd.map(c => fila(c, false)).join(""), "cc-pagadas")}` : ""}`;
+    ${todas.length ? `<p class="muted small" style="margin:0 0 6px">Más nuevas arriba, más viejas abajo.${pend.length ? "" : " No hay facturas pendientes."}</p><div class="tbl-wrap"><table><thead><tr><th>Tipo</th><th>Número</th><th>Fecha</th><th>Vence</th><th class="n">Monto</th><th>Estado</th></tr></thead><tbody>${filas}</tbody></table></div>${barra}` : `<div class="empty">No hay facturas pendientes cargadas.</div>`}`;
 }
 /* historial de pagos hechos a un proveedor: cada pago con su transferencia (referencia), de dónde salió y las facturas que canceló */
 function provPagosHechosHtml(v) {
   const hechos = pagosDeProv(v).filter(p => p.estado === "Pagado").sort((a, b) => (b.fechaPago || "") < (a.fechaPago || "") ? -1 : (b.fechaPago || "") > (a.fechaPago || "") ? 1 : 0);
   const tot = {}; hechos.forEach(p => { const m = p.moneda === "US$" ? "US$" : "$"; tot[m] = (tot[m] || 0) + (Number(p.monto) || 0); });
   const totTxt = Object.entries(tot).map(([m, x]) => money(Math.round(x * 100) / 100, m)).join(" + ");
-  const facts = p => { const l = ccDeLinea(p.id);
+  const facts = p => { const l = ccDesc(ccDeLinea(p.id));
     if (!l.length) return `<div class="small">${esc(p.concepto || "")}</div><div class="muted small">Pago viejo, sin facturas asociadas</div>`;
     return `<div class="small">${l.map(c => `<div>${ccSig(c) < 0 ? "− " : ""}${esc(ccNum(c))}${c.fecha ? ` <span class="muted">del ${fmtD(c.fecha)}</span>` : ""} · ${money(c.monto, c.moneda)}</div>`).join("")}</div>`; };
   const fila = p => `<tr class="click" data-act="goPago" data-id="${esc(p.id)}"><td style="white-space:nowrap">${p.fechaPago ? fmtD(p.fechaPago) : "Sin fecha"}<div style="margin-top:4px"><strong>${money(p.monto, p.moneda)}</strong></div></td><td>${p.referencia ? `<strong>${esc(p.referencia)}</strong>` : `<span class="muted">Sin referencia</span>`}${p.pagadoDesde || p.comprobanteArchivo ? `<div class="muted small">${esc([p.pagadoDesde, p.comprobanteArchivo ? "Con comprobante" : ""].filter(Boolean).join(" · "))}</div>` : ""}<div style="margin-top:6px">${facts(p)}</div></td></tr>`;
