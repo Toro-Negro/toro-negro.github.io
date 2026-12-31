@@ -345,6 +345,8 @@ const adelDe = per => per ? S.adelantos.filter(a => a.personaId ? a.personaId ==
 const adelPendDesc = nombre => { const per = S.personal.find(p => p.nombre === nombre); return (per ? adelDe(per) : S.adelantos.filter(a => a.empleado === nombre)).filter(a => a.estado === "Entregado" && !a.descontado).reduce((s, a) => s + (a.monto || 0), 0); };
 const adelKey = a => a.personaId || ("n:" + norm(a.empleado));
 const nombreAdel = a => S.personal.find(p => p.id === a.personaId)?.nombre || a.empleado;
+/* el nombre de la persona de un adelanto abre su ficha de Personal (como provLink con los proveedores); sin ficha o sin permiso queda texto */
+const adelPerLink = a => { const per = S.personal.find(p => p.id === a.personaId) || perDeNombre(a.empleado), n = nombreAdel(a); return per && niv("personal") >= 1 ? `<a href="#" class="lnk" data-act="fichaAdel" data-id="${esc(per.id)}" title="Ver la ficha de ${esc(per.nombre)}">${esc(n)}</a>` : esc(n || ""); };
 const propina = (f, t) => S.propinas.find(x => x.fecha === f && x.turno === t);
 function semanaPropina(lunes) {
   const dias = [...Array(7)].map((_, i) => addDays(lunes, i));
@@ -1155,7 +1157,7 @@ function vAdelantos() {
   const sinDesc = sortBy(S.adelantos.filter(a => a.estado === "Entregado" && !a.descontado), "fecha", -1);
   const desc = sortBy(S.adelantos.filter(a => a.estado === "Entregado" && a.descontado), "fecha", -1);
   const porEmp = {}; sinDesc.forEach(a => porEmp[adelKey(a)] = (porEmp[adelKey(a)] || 0) + (a.monto || 0));
-  const row = (a, btn, sub) => `<tr${sub ? ' class="subPago" style="border-left:3px solid var(--line, #ccc)"' : ""}><td>${fmtD(a.fecha)}</td><td class="click" data-act="editAdel" data-id="${a.id}">${sub ? "" : esc(nombreAdel(a))}<div class="muted small">${esc(a.notas || "")}</div></td><td class="n">${pesos(a.monto)}</td><td class="n">${btn}</td></tr>`;
+  const row = (a, btn, sub) => `<tr${sub ? ' class="subPago" style="border-left:3px solid var(--line, #ccc)"' : ""}><td>${fmtD(a.fecha)}</td><td class="click" data-act="editAdel" data-id="${a.id}">${sub ? "" : adelPerLink(a)}<div class="muted small">${esc(a.notas || "")}</div></td><td class="n">${pesos(a.monto)}</td><td class="n">${btn}</td></tr>`;
   const tbl = (list, btn, emptyTxt, sec) => {
     if (!list.length) return `<div class="empty">${emptyTxt}</div>`;
     const g = {}; list.forEach(a => (g[adelKey(a)] ||= []).push(a));
@@ -1165,7 +1167,7 @@ function vAdelantos() {
       if (grp.length < 2) { out.push(row(a, btn(a))); continue; }
       if (hechos.has(k)) continue; hechos.add(k);
       const gk = "adel|" + sec + "|" + k, abierto = ui.gruposAbiertos.has(gk);
-      out.push(`<tr class="click grupoPago" data-act="toggleGrupo" data-id="${esc(gk)}"><td>${fmtD(grp.map(x => x.fecha).sort().pop())}</td><td>${esc(nombreAdel(a))} <span class="muted small">· ${grp.length} adelantos ${abierto ? "▾" : "▸"}</span><div class="muted small">${esc(grp.map(x => fmtD(x.fecha).slice(0, 5) + " " + pesos(x.monto)).join(" · "))}</div></td><td class="n">${pesos(grp.reduce((t, x) => t + (x.monto || 0), 0))}</td><td class="n">${btn({...a, id: grp.map(x => x.id).join(",")})}</td></tr>`);
+      out.push(`<tr class="click grupoPago" data-act="toggleGrupo" data-id="${esc(gk)}"><td>${fmtD(grp.map(x => x.fecha).sort().pop())}</td><td>${adelPerLink(a)} <span class="muted small">· ${grp.length} adelantos ${abierto ? "▾" : "▸"}</span><div class="muted small">${esc(grp.map(x => fmtD(x.fecha).slice(0, 5) + " " + pesos(x.monto)).join(" · "))}</div></td><td class="n">${pesos(grp.reduce((t, x) => t + (x.monto || 0), 0))}</td><td class="n">${btn({...a, id: grp.map(x => x.id).join(",")})}</td></tr>`);
       if (abierto) grp.forEach(x => out.push(row(x, btn(x), true)));
     }
     return `<div class="tbl-wrap"${sec !== "pend" ? ` data-ult7="adel-${sec}"` : ""}><table><thead><tr><th>Fecha</th><th>Empleado</th><th class="n">Monto</th><th></th></tr></thead><tbody>${out.join("")}</tbody></table></div>`;
@@ -1175,7 +1177,7 @@ function vAdelantos() {
     <div class="card tile"><div class="label">A descontar del próximo sueldo</div><div class="num">${pesos(sinDesc.reduce((s,a)=>s+(a.monto||0),0))}</div><div class="note">${Object.keys(porEmp).length} personas</div></div>
     <div class="card tile"><div class="label">Pendientes de entregar</div><div class="num">${pesos(pend.reduce((s,a)=>s+(a.monto||0),0))}</div><div class="note">${pend.map(a => esc(nombreAdel(a).split(" ")[0])).join(", ") || "Ninguno"}</div></div>
   </div>
-  ${(() => { const l = ui.adelPer && adelGrupos()[ui.adelPer]; return l ? `<div class="card" id="adelPerCard"><div class="toolbar"><h3 style="margin:0">Adelantos de ${esc(nombreAdel(l[0]))}</h3><div class="btns">${l[0].personaId && niv("personal") >= 1 ? `<button class="b small" type="button" data-act="fichaAdel" data-id="${esc(l[0].personaId)}">Ver ficha →</button>` : ""}<button class="b small" type="button" data-act="verAdelPer" data-id="">Cerrar</button></div></div><div style="margin-top:10px">${adelDesgloseHtml(l)}</div></div>` : ""; })()}
+  ${(() => { const l = ui.adelPer && adelGrupos()[ui.adelPer]; return l ? `<div class="card" id="adelPerCard"><div class="toolbar"><h3 style="margin:0">Adelantos de ${adelPerLink(l[0])}</h3><div class="btns">${l[0].personaId && niv("personal") >= 1 ? `<button class="b small" type="button" data-act="fichaAdel" data-id="${esc(l[0].personaId)}">Ver ficha →</button>` : ""}<button class="b small" type="button" data-act="verAdelPer" data-id="">Cerrar</button></div></div><div style="margin-top:10px">${adelDesgloseHtml(l)}</div></div>` : ""; })()}
   ${plegCard("adelPorEmp", "Por empleado", false)}${ui.abiertos.has("adelPorEmp") ? `<p class="muted small" style="margin:6px 0 8px">Todos los que tienen adelantos. Tocá una persona para ver su desglose por mes.</p>${adelPorEmpleadoHtml(null)}` : ""}</div>
   ${plegCard("adel", e.id ? "Editar adelanto" + (S.personal.some(p => p.id === e.personaId) && niv("personal") >= 1 ? `<button class="b small" type="button" data-act="fichaAdel" data-id="${e.personaId}" style="float:right;text-transform:none;letter-spacing:normal;font-weight:600">Ver ficha de ${esc(nombreAdel(e).split(" ")[0])} →</button>` : "") : "Nuevo adelanto", !!e.id || !!ui.adelPara)}
     <form class="f" id="fAdel">
@@ -2889,7 +2891,7 @@ document.addEventListener("click", async ev => {
     case "adelMes": { const cur = ui.adelMesEst[id] ?? el.dataset.def === "1"; ui.adelMesEst[id] = !cur; render(); break; }
     case "adelMesTodos": ui.adelMesTodos.has(id) ? ui.adelMesTodos.delete(id) : ui.adelMesTodos.add(id); render(); break;
     case "irAdelFicha": { const f = document.getElementById("fichaAdelantos"); if (f) window.scrollTo({top: f.getBoundingClientRect().top + window.scrollY - 110, behavior: "smooth"}); } break;
-    case "fichaAdel": tab = "personal"; ui.editing = {per: id}; ui.perEditar = false; ui.bajaAbierta = null; render(); { const f = document.querySelector(".card.ficha"); window.scrollTo(0, f ? f.getBoundingClientRect().top + window.scrollY - 110 : 0); } break;
+    case "fichaAdel": ev.preventDefault(); ev.stopPropagation?.(); tab = "personal"; ui.editing = {per: id}; ui.perEditar = false; ui.bajaAbierta = null; render(); { const f = document.querySelector(".card.ficha"); window.scrollTo(0, f ? f.getBoundingClientRect().top + window.scrollY - 110 : 0); } break;
     case "editPer": ui.editing.per = id; ui.perEditar = false; ui.bajaAbierta = null; render(); window.scrollTo(0, 0); break;
     case "editTema": ui.editing = {tema: id}; ui.novAbierta = null; render(); window.scrollTo(0, 0); break;
     case "cancelTema": ui.editing = {}; render(); break;
