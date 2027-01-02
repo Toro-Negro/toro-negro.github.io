@@ -136,6 +136,7 @@ tr.ccPagada td{background:var(--good-soft)}
 .pgTabla{table-layout:fixed}.pgTabla tr.pgFila td{padding-top:10px;padding-bottom:10px}
 .pgFacts{flex:1 1 100%;min-width:0;margin-top:2px}.pgTabla .pgFacts td{padding:6px 8px}.pgFacts table{font-size:13px}.pgFacts .tbl-wrap{border:1px solid var(--line);border-radius:10px}.pgFacts tbody tr:last-child td{border-bottom:0}.pfFechaMob{display:none}
 @media (max-width:600px){.pgFacts .pfTipo,.pgFacts .pfEst,.pgFacts .pfFecha{display:none}.pfFechaMob{display:block;margin-top:2px}.pgFacts td:first-child{overflow-wrap:anywhere}.pgTabla .pgFacts td,.pgFacts th{padding:5px 6px}.pgFacts .pill{white-space:nowrap}}
+.msjMob{display:none}@media (max-width:600px){.msjCol{display:none}.msjMob{display:block}}
 @media (max-width:600px){.pgAcc{align-items:stretch;width:100%}.pgAcc .btns{justify-content:flex-start!important}}
 .pgDet td{background:var(--soft, rgba(127,127,127,.06));padding-top:8px;padding-bottom:10px}
 .pgDet dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:13px}.pgDet dt{color:var(--muted)}.pgDet dd{margin:0;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
@@ -2529,6 +2530,8 @@ function compArchHtml(p) {
 }
 const horaCorta = t => { const d = new Date(t); return isNaN(d) ? "" : String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
 const sistemaChk = (p, corto) => `<label data-act="nada" style="display:inline-flex;flex-direction:row;align-items:center;gap:6px;margin:0;cursor:pointer;white-space:nowrap"><input type="checkbox" data-sistema="${esc(p.id)}" ${p.cargadoSistema ? "checked" : ""} ${niv("pagos") >= 1 ? "" : "disabled"}> ${corto ? "Cargado" : "Cargado en el sistema"}</label>${p.cargadoSistema && p.cargadoSistemaPor ? `<${corto ? "div" : "span"} class="muted small">${corto ? "" : " · "}${esc(p.cargadoSistemaPor)}${p.cargadoSistemaEn && p.cargadoSistemaPor !== "Antes del registro" ? " " + horaCorta(p.cargadoSistemaEn) : ""}</${corto ? "div" : "span"}>` : ""}`;
+/* casilla "Mensaje al proveedor": ya se le mandó el comprobante y el detalle de las facturas pagadas. La tilda cualquiera que vea Pagos; queda quién y a qué hora */
+const mensajeChk = p => `<label data-act="nada" style="display:inline-flex;flex-direction:row;align-items:center;gap:6px;margin:0;cursor:pointer;white-space:nowrap"><input type="checkbox" data-mensaje="${esc(p.id)}" ${p.mensajeProveedor ? "checked" : ""} ${niv("pagos") >= 1 ? "" : "disabled"}> Enviado</label>${p.mensajeProveedor && p.mensajeProveedorPor ? `<div class="muted small">${esc(p.mensajeProveedorPor)}${p.mensajeProveedorEn && p.mensajeProveedorPor !== "Antes del registro" ? " " + horaCorta(p.mensajeProveedorEn) : ""}</div>` : ""}`;
 async function achicarImagen(file) {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 900e3) return file;
   try {
@@ -2562,18 +2565,24 @@ async function marcarSistema(id, valor) {
   if (error) { toast("No se pudo marcar, probá de nuevo"); render(); return; }
   db.reload?.("pagos"); toast(valor ? "Marcado como cargado en el sistema" : "Vuelve a faltar cargar");
 }
+async function marcarMensaje(id, valor) {
+  const {error} = await sb.rpc("marcar_mensaje_proveedor", {pid: id, valor});
+  if (error) { toast("No se pudo marcar, probá de nuevo"); render(); return; }
+  db.reload?.("pagos"); toast(valor ? "Marcado: mensaje enviado al proveedor" : "Vuelve a faltar el mensaje al proveedor");
+}
 /* tarjeta en Pagos: pagos hechos a proveedores para que Tamara los cargue en el sistema */
 function sistemaCard() {
-  const todos = S.pagos.filter(p => p.estado === "Pagado" && p.tipo !== "Personal"), faltan = todos.filter(p => !p.cargadoSistema), fil = ui.sistemaFil;
-  const list = [...(fil === "todos" ? todos : faltan)].sort((a, b) => (b.fechaPago || "") < (a.fechaPago || "") ? -1 : (b.fechaPago || "") > (a.fechaPago || "") ? 1 : (a.proveedor || "").localeCompare(b.proveedor || ""));
+  const todos = S.pagos.filter(p => p.estado === "Pagado" && p.tipo !== "Personal"), faltan = todos.filter(p => !p.cargadoSistema), sinMsj = todos.filter(p => !p.mensajeProveedor), fil = ui.sistemaFil;
+  const list = [...(fil === "todos" ? todos : fil === "mensaje" ? sinMsj : faltan)].sort((a, b) => (b.fechaPago || "") < (a.fechaPago || "") ? -1 : (b.fechaPago || "") > (a.fechaPago || "") ? 1 : (a.proveedor || "").localeCompare(b.proveedor || ""));
   const cubre = p => { const r = ccRenglones(p); return r ? `<div class="muted small provCta">${esc(r)}</div>` : ""; };
-  return `<div class="card"><div class="toolbar"><h3 style="margin:0">Pagos a proveedores para cargar en el sistema ${faltan.length ? `<span class="pill warn">Faltan ${faltan.length}</span>` : `<span class="pill good">Todo cargado</span>`}</h3>
-    <div class="btns" style="margin:0"><button class="b small ${fil !== "todos" ? "primary" : ""}" type="button" data-act="sistemaFil" data-id="faltan">Faltan cargar</button><button class="b small ${fil === "todos" ? "primary" : ""}" type="button" data-act="sistemaFil" data-id="todos">Todos</button></div></div>
-    ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"${fil === "todos" ? ' data-ult7="sistema-todos"' : ""}><table><thead><tr><th>En el sistema</th><th>Pago</th><th class="n">Monto</th></tr></thead><tbody>${list.map(p => `<tr>
-      <td>${sistemaChk(p, true)}</td>
+  return `<div class="card"><div class="toolbar"><h3 style="margin:0">Pagos a proveedores para cargar en el sistema ${faltan.length ? `<span class="pill warn">Faltan ${faltan.length}</span>` : `<span class="pill good">Todo cargado</span>`}${sinMsj.length ? ` <span class="pill warn">Sin mensaje ${sinMsj.length}</span>` : ""}</h3>
+    <div class="btns" style="margin:0"><button class="b small ${fil !== "todos" && fil !== "mensaje" ? "primary" : ""}" type="button" data-act="sistemaFil" data-id="faltan">Faltan cargar</button><button class="b small ${fil === "mensaje" ? "primary" : ""}" type="button" data-act="sistemaFil" data-id="mensaje">Falta mensaje</button><button class="b small ${fil === "todos" ? "primary" : ""}" type="button" data-act="sistemaFil" data-id="todos">Todos</button></div></div>
+    ${list.length ? `<div class="tbl-wrap" style="margin-top:10px"${fil === "todos" ? ' data-ult7="sistema-todos"' : ""}><table><thead><tr><th>En el sistema</th><th class="msjCol">Mensaje al proveedor</th><th>Pago</th><th class="n">Monto</th></tr></thead><tbody>${list.map(p => `<tr>
+      <td>${sistemaChk(p, true)}<div class="msjMob"><div class="muted small" style="margin-top:8px">Mensaje al proveedor</div>${mensajeChk(p)}</div></td>
+      <td class="msjCol">${mensajeChk(p)}</td>
       <td><strong>${provLink(p.proveedor)}</strong><div class="small">Pagado el ${p.fechaPago ? fmtD(p.fechaPago) : "?"} · ${esc(p.pagadoDesde ? desdeLbl(p.pagadoDesde) : "")}${p.referencia ? ` · Ref. ${esc(p.referencia)}` : ""}</div><div class="small">${esc(p.concepto || "")}</div>${cubre(p)}${compArchHtml(p) ? `<div style="margin-top:6px">${compArchHtml(p)}</div>` : ""}</td>
       <td class="n" style="white-space:nowrap">${money(p.monto, p.moneda)}</td></tr>`).join("")}</tbody></table></div>`
-    : `<div class="empty">${fil === "todos" ? "Todavía no hay pagos hechos." : "No falta cargar ningún pago."}</div>`}</div>`;
+    : `<div class="empty">${fil === "todos" ? "Todavía no hay pagos hechos." : fil === "mensaje" ? "No falta mandarle el mensaje a ningún proveedor." : "No falta cargar ningún pago."}</div>`}</div>`;
 }
 /* ficha del proveedor: bloque Cuenta corriente */
 function ccFichaHtml(v) {
@@ -3226,7 +3235,8 @@ document.addEventListener("input", ev => { const t = ev.target; if (t.dataset?.p
 document.addEventListener("change", async ev => { const t = ev.target;
   if (t.dataset?.pgarch) { ui.pgArch[t.dataset.pgarch] = t.files?.[0] || null; render(); }
   else if (t.dataset?.subircomp) { const f = t.files?.[0]; if (f) await subirComprobante(t.dataset.subircomp, f); }
-  else if (t.dataset?.sistema) await marcarSistema(t.dataset.sistema, t.checked); });
+  else if (t.dataset?.sistema) await marcarSistema(t.dataset.sistema, t.checked);
+  else if (t.dataset?.mensaje) await marcarMensaje(t.dataset.mensaje, t.checked); });
 document.addEventListener("keydown", ev => { const t = ev.target; if (ev.key === "Enter" && t.dataset?.ccaprox) { ev.preventDefault(); ui.ccAprox[t.dataset.ccaprox] = t.value; const pg = S.pagos.find(x => x.id === t.dataset.ccaprox), x = numIn(t.value); if (pg && x > 0) { ccSugerir(pg, x); render(); } } });
 document.addEventListener("input", ev => { const t = ev.target; if (t.dataset?.ccmonto) { ui.ccMonto[t.dataset.ccmonto] = t.value; const p = S.pagos.find(x => x.id === t.dataset.ccmonto), o = document.getElementById("ccTot_" + t.dataset.ccmonto); if (p && o) o.innerHTML = ccPlanTxt(p); } });
 document.addEventListener("change", ev => { const t = ev.target;
